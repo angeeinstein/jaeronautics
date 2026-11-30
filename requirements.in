@@ -15,7 +15,7 @@ gunicorn==27.0.1
 Flask-Login==0.6.3
 Flask-Limiter==4.1.1
 # The JSON API's requests and answers (aeronautics_members/api/), and its OpenAPI description.
-pydantic==2.14.3
+pydantic==2.14.4
 redis==8.1.0
 Pillow==13.0.0
 cryptography==50.0.2
@@ -24,10 +24,10 @@ segno==1.6.6
 # The legal texts are Markdown files (legal/), rendered without raw HTML.
 markdown-it-py==4.3.0
 # ... each starting with YAML front matter (title, version, effective_from, status).
-PyYAML==6.0.3
+PyYAML==6.0.4
 # ... and laid out as PDFs (aeronautics_members/legal_pdf.py). Needs Pango from the system
 # (libpango-1.0-0, libpangoft2-1.0-0 -- install.sh installs them).
 weasyprint==70.0
 # The legal texts' English by a language model at Anthropic (services/translation.py) --
 # the one translation service with a package of its own: its official SDK.
-anthropic==2.8.0
+anthropic==2.12.0
