@@ -16,7 +16,7 @@ Flask-Login==0.6.3
 Flask-Limiter==4.1.1
 # The JSON API's requests and answers (aeronautics_members/api/), and its OpenAPI description.
 pydantic==2.14.4
-redis==8.1.0
+redis==8.2.0
 Pillow==13.0.0
 cryptography==50.0.2
 # EPC ("GiroCode") QR codes for paying a team out from a banking app.
@@ -30,4 +30,4 @@ PyYAML==6.0.4
 weasyprint==70.0
 # The legal texts' English by a language model at Anthropic (services/translation.py) --
 # the one translation service with a package of its own: its official SDK.
-anthropic==2.12.0
+anthropic==2.14.0
