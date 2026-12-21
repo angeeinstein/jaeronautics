@@ -4,5 +4,5 @@
 -r requirements.in
 pytest==9.2.0
 # Runs the tests on every core: python -m pytest -n auto
-pytest-xdist==3.8.0
-ruff==0.17.6
+pytest-xdist==3.9.0
+ruff==0.17.7

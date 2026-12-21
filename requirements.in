@@ -30,4 +30,4 @@ PyYAML==6.0.4
 weasyprint==70.0
 # The legal texts' English by a language model at Anthropic (services/translation.py) --
 # the one translation service with a package of its own: its official SDK.
-anthropic==2.17.0
+anthropic==2.20.0
