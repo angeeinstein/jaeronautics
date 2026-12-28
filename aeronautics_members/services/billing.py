@@ -769,7 +769,10 @@ def sync_member_subscription_state_from_subscription(member, subscription):
 
     # Stripe tried again and gave up: the year that was being collected is not
     # coming, so the renewal grace ends (membership.renewal_given_up).
-    if subscription_status in SUBSCRIPTION_GIVEN_UP_STATUSES and renewal_given_up(member):
+    gave_up = subscription_status in SUBSCRIPTION_GIVEN_UP_STATUSES or (
+        subscription_status == "canceled"
+        and ((subscription.get("cancellation_details") or {}).get("reason")) == "payment_failed")
+    if gave_up and renewal_given_up(member):
         changed = True
     # Declined at renewal and retried: the subscription can be past_due for the new year
     # without having said "active" for it first.

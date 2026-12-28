@@ -285,6 +285,22 @@ class TestWhileStripeRetriesADeclinedRenewal:
 
         assert _access(member) is True
 
+    def test_the_nightly_check_ends_it_when_stripe_has_given_up(self, app, today):
+        """Whatever arrived late or never: Stripe's subscription, read at night, says it gave up."""
+        from aeronautics_members.services.billing import sync_member_subscription_state_from_subscription
+
+        member = _renewing_member()
+        member.membership_ends_on = date(2027, 12, 31)  # a late past_due moved it on
+        member.payment_status = "failed"
+        today["day"] = date(2027, 1, 20)
+
+        sync_member_subscription_state_from_subscription(member, {
+            "id": "sub_s", "customer": "cus_s", "status": "canceled", "cancel_at_period_end": False,
+            "cancellation_details": {"reason": "payment_failed"}, "metadata": {"activation_mode": "paid_now"},
+        })
+
+        assert member.membership_ends_on == YEAR_END
+
     def test_not_for_a_year_that_does_not_follow_the_last_one(self, app, today):
         """The cached end only moves for the year straight after the recorded one."""
         from aeronautics_members.services.membership import renewal_attempted
