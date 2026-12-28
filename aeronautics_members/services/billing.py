@@ -47,6 +47,7 @@ from .membership import (
     has_payment_evidence,
     invoice_coverage_year,
     member_has_active_access,
+    renewal_attempted,
     renewal_given_up,
     set_member_membership_window,
     sync_member_active_state,
@@ -770,6 +771,12 @@ def sync_member_subscription_state_from_subscription(member, subscription):
     # coming, so the renewal grace ends (membership.renewal_given_up).
     if subscription_status in SUBSCRIPTION_GIVEN_UP_STATUSES and renewal_given_up(member):
         changed = True
+    # Declined at renewal and retried: the subscription can be past_due for the new year
+    # without having said "active" for it first.
+    if subscription_status == "past_due" and subscription_collects_payment_automatically(subscription):
+        past_due_start, _end = subscription_period_bounds(subscription)
+        if past_due_start and renewal_attempted(member, to_membership_date(past_due_start).year):
+            changed = True
 
     # Safety net for a missed renewal webhook: an active (charged) subscription's
     # current period is the authoritative paid coverage year, so advance coverage

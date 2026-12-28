@@ -224,6 +224,55 @@ class TestWhileStripeRetriesADeclinedRenewal:
 
         assert _access(member) is False
 
+    def test_also_when_the_first_try_fails_and_stripe_never_says_active(self, app, client, monkeypatch, today,
+                                                                         welcomes):
+        """Codex on PR #107: a card declined right at renewal leaves the subscription past_due
+        for the new year without an "active" update first, so the cached end stayed at
+        31 December and the grace never started."""
+        member = _renewing_member()
+        today["day"] = NEW_YEAR
+
+        post_event(client, monkeypatch, {
+            "id": "evt_declined_at_once", "type": "invoice.payment_failed", "created": _ts(NEW_YEAR),
+            "data": {"object": {
+                "id": "in_2027", "customer": "cus_s", "subscription": "sub_s",
+                "billing_reason": "subscription_cycle",
+                "lines": {"data": [{"period": {"start": _ts(NEW_YEAR), "end": _ts(date(2028, 1, 1))}}]},
+            }},
+        })
+
+        assert _access(member) is True
+        today["day"] = date(2027, 1, 15)
+        assert _access(member) is True
+
+    def test_also_when_stripe_only_says_past_due(self, app, client, monkeypatch, today, welcomes):
+        member = _renewing_member()
+        today["day"] = NEW_YEAR
+
+        post_event(client, monkeypatch, {
+            "id": "evt_past_due", "type": "customer.subscription.updated", "created": _ts(NEW_YEAR),
+            "data": {"object": {
+                "id": "sub_s", "customer": "cus_s", "status": "past_due", "cancel_at_period_end": False,
+                "collection_method": "charge_automatically",
+                "current_period_start": _ts(NEW_YEAR), "current_period_end": _ts(date(2028, 1, 1)),
+                "items": {"data": [{"current_period_start": _ts(NEW_YEAR),
+                                    "current_period_end": _ts(date(2028, 1, 1))}]},
+                "metadata": {"activation_mode": "paid_now"},
+            }},
+        })
+        _declined(client, monkeypatch, NEW_YEAR)
+
+        assert _access(member) is True
+
+    def test_not_for_a_year_that_does_not_follow_the_last_one(self, app, today):
+        """The cached end only moves for the year straight after the recorded one."""
+        from aeronautics_members.services.membership import renewal_attempted
+
+        member = _renewing_member()
+        assert renewal_attempted(member, 2029) is False
+        assert renewal_attempted(member, 2027) is True
+        assert member.membership_ends_on == date(2027, 12, 31)
+
     def test_a_first_payment_that_fails_gets_none(self, app, client, monkeypatch, today, welcomes):
         """Nothing was ever paid, so there is no year to carry on from."""
         today["day"] = date(2026, 5, 4)

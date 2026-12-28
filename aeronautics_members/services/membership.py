@@ -290,6 +290,28 @@ def checkout_closed_until(now=None):
     return None
 
 
+def renewal_attempted(member, year):
+    """Stripe is collecting the renewal for ``year`` -- also when its first try failed, which
+    can leave the subscription ``past_due`` without ever saying ``active`` for that year. Moves
+    the cached end of the membership to the end of ``year``, so renewal_in_flight sees the
+    renewal; True if it changed.
+
+    Only for the year straight after the last recorded one, only ever forwards, and never for
+    somebody without a recorded year: the cached end is no proof of payment, and the ledger
+    stays the one that grants a year.
+    """
+    if member is None or year is None:
+        return False
+    kept = [p.ends_on for p in (member.membership_periods or []) if p.revoked_at is None]
+    if not kept or max(kept).year != year - 1:
+        return False
+    year_end = last_day_of_year(year)
+    if member.membership_ends_on is None or member.membership_ends_on < year_end:
+        member.membership_ends_on = year_end
+        return True
+    return False
+
+
 def renewal_given_up(member):
     """Stripe stopped collecting the renewal after its retries failed: the
     membership ends with the last recorded year, so renewal_in_flight no longer

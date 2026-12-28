@@ -46,6 +46,7 @@ from ..services.periods import (
 from ..services.membership import (
     invoice_coverage_year,
     member_has_active_access,
+    renewal_attempted,
     renewal_given_up,
     set_member_membership_window,
     sync_member_active_state,
@@ -609,6 +610,11 @@ def process_stripe_event(event):
         if member:
             backfill_member_stripe_references(member, customer_id=customer_id, subscription_id=subscription_id)
             member.payment_status = "failed"
+            # A renewal declined at the first try: Stripe retries it, and the renewal grace
+            # applies (membership.renewal_in_flight) -- also when the subscription went
+            # straight to past_due and never said "active" for the new year.
+            if event_type == "invoice.payment_failed" and data_object.get("billing_reason") == "subscription_cycle":
+                renewal_attempted(member, invoice_coverage_year(data_object))
             # Decided afresh rather than kept: a first payment that failed must
             # not carry forward an is_active nothing ever paid for. A member
             # with a paid year still running keeps it -- the ledger says so.

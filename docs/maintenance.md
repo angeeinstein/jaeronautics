@@ -357,7 +357,8 @@ by SEPA stops being a member meanwhile, access continues for up to
 `RENEWAL_GRACE_DAYS` (21) after the year ends, while:
 
 - the Stripe subscription is still running and not set to cancel,
-- Stripe has already renewed it for the new year, and
+- Stripe has already renewed it for the new year -- or tried to: a renewal
+  declined at the first try, with the subscription `past_due`, counts too -- and
 - the status is `paid`, `processing` or `failed`.
 
 A declined card or a debit that bounced (`failed`) keeps the same 21 days while
