@@ -358,10 +358,26 @@ by SEPA stops being a member meanwhile, access continues for up to
 
 - the Stripe subscription is still running and not set to cancel,
 - Stripe has already renewed it for the new year, and
-- the status is `paid` or `processing` -- a failed debit sets `failed`, which
-  ends the grace at once, as a declined card always did.
+- the status is `paid`, `processing` or `failed`.
 
-It never follows a revoked year, so a lost chargeback still ends access. The
+A declined card or a debit that bounced (`failed`) keeps the same 21 days while
+Stripe tries again (since 2026-12-28; before, it ended the membership at
+once, and the night's run then ended the person's paid teams too). The member
+is shown *Payment failed* with a pointer to Manage billing, where a new card
+or account helps; the admins' account list shows them as failed. A retry that
+works records the new year, and nothing more happens. When Stripe gives up --
+it cancels the subscription, or marks it `unpaid` or `paused`, as set in its
+dashboard under Revenue recovery -- the cached end of the membership goes back
+to the last recorded year and the membership ends with the next event; the
+21 days are the limit either way. Then the night's run ends the teams.
+
+It never follows a revoked year, so a lost chargeback still ends access, and a
+first payment that fails gets none: there is no year before it.
+
+**In Stripe's dashboard** (not readable through its API, so not checked by the
+portal): retries for failed subscription payments on, and what happens after
+the last one; *Send emails when card payments fail* on, so the member hears of
+it -- the portal sends no email of its own about a failed payment. The
 welcome email is only sent for somebody's first year, not when a renewal clears.
 
 ## Changing a Fee

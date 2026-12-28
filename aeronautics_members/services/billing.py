@@ -39,11 +39,13 @@ from .members import (
 from .membership import (
     PAYMENT_EVIDENCE_STATUSES,
     RESUMABLE_MEMBER_STATUSES,
+    SUBSCRIPTION_GIVEN_UP_STATUSES,
     build_membership_cycle,
     format_membership_date_display,
     has_payment_evidence,
     invoice_coverage_year,
     member_has_active_access,
+    renewal_given_up,
     set_member_membership_window,
     sync_member_active_state,
 )
@@ -745,6 +747,11 @@ def sync_member_subscription_state_from_subscription(member, subscription):
 
     subscription_status = subscription.get("status")
     activation_mode = ((subscription.get("metadata", {}) or {}).get("activation_mode") or "").strip()
+
+    # Stripe tried again and gave up: the year that was being collected is not
+    # coming, so the renewal grace ends (membership.renewal_given_up).
+    if subscription_status in SUBSCRIPTION_GIVEN_UP_STATUSES and renewal_given_up(member):
+        changed = True
 
     # Safety net for a missed renewal webhook: an active (charged) subscription's
     # current period is the authoritative paid coverage year, so advance coverage

@@ -58,11 +58,18 @@ PAYMENT_STATUS_LABELS = {
 # How long a renewal Stripe is still collecting keeps somebody a member past
 # the end of their year. A SEPA debit takes days to confirm -- usually about
 # five business days, sometimes longer -- and it starts on Jan 1, a holiday.
+# A declined card or a debit that bounced gets the same days while Stripe
+# tries again (decided 2026-12-28): an expired card on Jan 1 must not end the
+# membership, and with it the person's paid teams, that same night.
 RENEWAL_GRACE_DAYS = 21
 
-# Statuses under which a renewal can be in flight: Stripe has not said it
-# failed, and nobody cancelled.
-RENEWAL_IN_FLIGHT_STATUSES = {"paid", "processing"}
+# Statuses under which a renewal can be in flight: Stripe is collecting it, or
+# a payment failed and Stripe retries it. Nobody cancelled.
+RENEWAL_IN_FLIGHT_STATUSES = {"paid", "processing", "failed"}
+
+# Stripe's word that it stopped collecting a subscription after its retries
+# failed (Settings -> Billing -> Revenue recovery decides which it uses).
+SUBSCRIPTION_GIVEN_UP_STATUSES = {"unpaid", "incomplete_expired", "paused"}
 
 # Joining on or after this day gives the rest of the year free.
 FREE_PERIOD_START_MONTH = 10
@@ -235,12 +242,16 @@ def renewal_in_flight(member, on_date=None):
     or so on: shut out of the forum, moved to its inactive group and back, for
     a renewal they had done nothing wrong with.
 
+    A renewal that failed -- a declined card, a debit that bounced -- gets the
+    same days while Stripe retries it. When Stripe gives up, the cached end of
+    the membership goes back to the last recorded year (renewal_given_up), and
+    this ends.
+
     Narrow on purpose. Only straight after a recorded year has ended, and not
     after a revoked one -- a lost chargeback must still end access. Only for a
     subscription still running and not set to cancel, and only once Stripe has
     renewed it: that moves the cached end of the membership into the new year.
-    And only while nothing has gone wrong: a failed debit makes the status
-    "failed", which ends this at once, as a declined card always did.
+    A first payment that fails has no recorded year before it, so it gets none.
     """
     if member is None or getattr(member, "deleted_at", None) is not None:
         return False
@@ -259,6 +270,26 @@ def renewal_in_flight(member, on_date=None):
     if latest.revoked_at is not None:
         return False
     return latest.ends_on < today <= latest.ends_on + timedelta(days=RENEWAL_GRACE_DAYS)
+
+
+def renewal_given_up(member):
+    """Stripe stopped collecting the renewal after its retries failed: the
+    membership ends with the last recorded year, so renewal_in_flight no longer
+    keeps it. Moves the cached end back to that year; True if it changed.
+
+    Only ever backwards, and only to a year the ledger holds: a member without
+    one keeps the dates they have.
+    """
+    if member is None:
+        return False
+    kept = [p.ends_on for p in (member.membership_periods or []) if p.revoked_at is None]
+    if not kept:
+        return False
+    last = max(kept)
+    if member.membership_ends_on is not None and member.membership_ends_on > last:
+        member.membership_ends_on = last
+        return True
+    return False
 
 
 def sync_member_active_state(member, on_date=None):

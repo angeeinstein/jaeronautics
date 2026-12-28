@@ -73,11 +73,27 @@ phone).
     contradict them.
   - The fee is right: **EUR 15 a calendar year**. Higher fees for some
     categories (alumni, staff) may come; that would be a portal change.
-  - **Open:** giving a declined renewal payment the same 21 days' grace as
-    one still on its way (team fees already continue while Stripe retries).
-    The maintainer thinks it "could make sense"; not decided, not built.
-    Also the audit's M16 (team memberships end the night a renewal is
-    declined).
+  - **Decided and built (2026-12-28, `claude/renewal-grace`):** a declined
+    renewal payment gets the same 21 days' grace as one still on its way,
+    while Stripe retries ("building this grace period of 21 days makes sense
+    that we do this now"), so it is live before everybody renews on
+    1 January. It also settles the audit's M16 (team memberships ended the
+    night a renewal was declined). To check in Stripe's dashboard by the
+    maintainer (its API does not show them): retries on and how long; what
+    happens after the last; *Send emails when card payments fail* on --
+    the new statutes' § 8 (3) wants a reminder by email and at least 14
+    days.
+  - **Not built: joining on 30 and 31 December** (audit M14): Stripe's
+    Checkout refuses a trial ending less than 48 hours away, and the
+    membership's ends on 1 January, so joining and rejoining by card or
+    SEPA fail those two days (seen by reading; invoice payment probably
+    works). Left for this year ("not very important ... fixing this in a
+    good way is still something that we should do"). Open between: closing
+    joining those two days with a message to come back on 1 January (the
+    maintainer's idea), or another way to start the subscription. Ruled
+    out: paying the coming year at once -- a fixed amount plus a
+    subscription that starts a year later is confusing, and the
+    subscription would not show as active in 2027. For January.
 - **Added:** 2026-11-18
 - **Built** (`claude/legal-drafts-review`, merged as #83); what is left is
   publishing. The drafts were checked against the portal and are drafts in

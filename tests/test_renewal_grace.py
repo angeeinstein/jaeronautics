@@ -118,19 +118,6 @@ class TestWhileTheDebitClears:
         assert _access(member) is True
         assert welcomes == []
 
-    def test_a_failed_debit_ends_it_at_once(self, app, client, monkeypatch, today, welcomes):
-        member = _renewing_member()
-        today["day"] = NEW_YEAR
-        _renewed_by_stripe(client, monkeypatch)
-        today["day"] = date(2027, 1, 7)
-
-        post_event(client, monkeypatch, {
-            "id": "evt_bounced", "type": "invoice.payment_failed", "created": _ts(date(2027, 1, 7)),
-            "data": {"object": {"id": "in_2027", "customer": "cus_s", "subscription": "sub_s"}},
-        })
-
-        assert _access(member) is False
-
     def test_not_for_ever(self, app, client, monkeypatch, today, welcomes):
         member = _renewing_member()
         today["day"] = NEW_YEAR
@@ -140,6 +127,154 @@ class TestWhileTheDebitClears:
         assert _access(member) is True
         today["day"] = YEAR_END + timedelta(days=RENEWAL_GRACE_DAYS + 1)
         assert _access(member) is False
+
+
+def _declined(client, monkeypatch, day, event_id="evt_declined"):
+    post_event(client, monkeypatch, {
+        "id": event_id, "type": "invoice.payment_failed", "created": _ts(day),
+        "data": {"object": {"id": "in_2027", "customer": "cus_s", "subscription": "sub_s"}},
+    })
+
+
+def _stripe_gave_up(client, monkeypatch, day):
+    post_event(client, monkeypatch, {
+        "id": "evt_gave_up", "type": "customer.subscription.deleted", "created": _ts(day),
+        "data": {"object": {
+            "id": "sub_s", "customer": "cus_s", "status": "canceled", "cancel_at_period_end": False,
+            "cancellation_details": {"reason": "payment_failed"}, "metadata": {"activation_mode": "paid_now"},
+        }},
+    })
+
+
+class TestWhileStripeRetriesADeclinedRenewal:
+    """Decided 2026-12-28: a declined card or a bounced debit gets the same 21 days while
+    Stripe tries again -- before, it ended the membership, and the person's paid teams,
+    that same night."""
+
+    def test_they_stay_a_member(self, app, client, monkeypatch, today, welcomes):
+        member = _renewing_member()
+        today["day"] = NEW_YEAR
+        _renewed_by_stripe(client, monkeypatch)
+        _declined(client, monkeypatch, NEW_YEAR)
+
+        assert db.session.get(Member, member.id).payment_status == "failed"
+        assert _access(member) is True
+        today["day"] = date(2027, 1, 15)
+        assert _access(member) is True
+
+    def test_a_retry_that_works_keeps_them_and_does_not_welcome_them(self, app, client, monkeypatch, today,
+                                                                     welcomes):
+        member = _renewing_member()
+        today["day"] = NEW_YEAR
+        _renewed_by_stripe(client, monkeypatch)
+        _declined(client, monkeypatch, NEW_YEAR)
+        today["day"] = date(2027, 1, 5)
+
+        post_event(client, monkeypatch, {
+            "id": "evt_retried", "type": "invoice.paid", "created": _ts(date(2027, 1, 5)),
+            "data": {"object": {
+                "id": "in_2027", "customer": "cus_s", "subscription": "sub_s",
+                "billing_reason": "subscription_cycle", "total": 3000, "amount_paid": 3000,
+                "status_transitions": {"paid_at": _ts(date(2027, 1, 5))}, "created": _ts(NEW_YEAR),
+                "lines": {"data": [{"period": {"start": _ts(NEW_YEAR)}}]},
+            }},
+        })
+
+        today["day"] = date(2027, 6, 1)  # long past the 21 days: the new year is recorded
+        assert _access(member) is True
+        assert welcomes == []
+
+    def test_not_after_21_days(self, app, client, monkeypatch, today, welcomes):
+        member = _renewing_member()
+        today["day"] = NEW_YEAR
+        _renewed_by_stripe(client, monkeypatch)
+        _declined(client, monkeypatch, NEW_YEAR)
+
+        today["day"] = YEAR_END + timedelta(days=RENEWAL_GRACE_DAYS)
+        assert _access(member) is True
+        today["day"] = YEAR_END + timedelta(days=RENEWAL_GRACE_DAYS + 1)
+        assert _access(member) is False
+
+    def test_ends_when_stripe_gives_up_and_cancels(self, app, client, monkeypatch, today, welcomes):
+        member = _renewing_member()
+        today["day"] = NEW_YEAR
+        _renewed_by_stripe(client, monkeypatch)
+        _declined(client, monkeypatch, NEW_YEAR)
+        today["day"] = date(2027, 1, 10)
+
+        _stripe_gave_up(client, monkeypatch, date(2027, 1, 10))
+
+        assert _access(member) is False
+        assert db.session.get(Member, member.id).membership_ends_on == YEAR_END
+
+    def test_ends_when_stripe_gives_up_and_marks_it_unpaid(self, app, client, monkeypatch, today, welcomes):
+        member = _renewing_member()
+        today["day"] = NEW_YEAR
+        _renewed_by_stripe(client, monkeypatch)
+        _declined(client, monkeypatch, NEW_YEAR)
+        today["day"] = date(2027, 1, 10)
+
+        post_event(client, monkeypatch, {
+            "id": "evt_unpaid", "type": "customer.subscription.updated", "created": _ts(date(2027, 1, 10)),
+            "data": {"object": {
+                "id": "sub_s", "customer": "cus_s", "status": "unpaid", "cancel_at_period_end": False,
+                "collection_method": "charge_automatically", "metadata": {"activation_mode": "paid_now"},
+            }},
+        })
+
+        assert _access(member) is False
+
+    def test_a_first_payment_that_fails_gets_none(self, app, client, monkeypatch, today, welcomes):
+        """Nothing was ever paid, so there is no year to carry on from."""
+        today["day"] = date(2026, 5, 4)
+        member = make_member(email="first@example.com", payment_status="processing",
+                             stripe_customer_id="cus_s", stripe_subscription_id="sub_s",
+                             membership_starts_on=date(2026, 5, 4), membership_ends_on=YEAR_END)
+        db.session.commit()
+
+        _declined(client, monkeypatch, date(2026, 5, 4))
+
+        assert _access(member) is False
+
+
+class TestTheirTeams:
+    """Audit finding M16: the night's run ended every paid team of somebody whose renewal
+    was declined, and cancelled the team subscriptions without refund."""
+
+    def _in_a_paid_team(self, member):
+        from aeronautics_members.db_models import TeamMembership
+        from aeronautics_members.services import teams
+        from test_teams_foundation import _team
+
+        teams.save_team_settings(None, enabled=True, label_singular="", label_plural="")
+        team = _team("Rocket")
+        db.session.add(TeamMembership(team=team, user=member.user, status=teams.ACTIVE,
+                                      payment_mode="subscription", stripe_subscription_id="sub_team",
+                                      paid_until=date(2027, 3, 31)))
+        db.session.commit()
+
+    def test_stay_while_stripe_retries_and_end_when_the_grace_is_over(self, app, client, monkeypatch, today,
+                                                                      welcomes):
+        from aeronautics_members.db_models import TeamMembership
+        from aeronautics_members.services import payments, teams
+
+        cancelled = []
+        monkeypatch.setattr(payments, "cancel_subscription",
+                            lambda sid, reason=None: cancelled.append(sid) or True)
+        member = _renewing_member()
+        self._in_a_paid_team(member)
+        today["day"] = NEW_YEAR
+        _renewed_by_stripe(client, monkeypatch)
+        _declined(client, monkeypatch, NEW_YEAR)
+
+        today["day"] = date(2027, 1, 2)
+        assert teams.end_lapsed_team_memberships() == 0
+        assert cancelled == []
+
+        today["day"] = YEAR_END + timedelta(days=RENEWAL_GRACE_DAYS + 1)
+        assert teams.end_lapsed_team_memberships() == 1
+        assert db.session.query(TeamMembership).one().status == teams.ENDED
+        assert cancelled == ["sub_team"]
 
 
 class TestWhoDoesNotGetIt:

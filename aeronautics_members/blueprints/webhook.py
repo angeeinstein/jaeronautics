@@ -46,6 +46,7 @@ from ..services.periods import (
 from ..services.membership import (
     invoice_coverage_year,
     member_has_active_access,
+    renewal_given_up,
     set_member_membership_window,
     sync_member_active_state,
     update_member_paid_coverage,
@@ -644,6 +645,8 @@ def process_stripe_event(event):
             if reason == "payment_failed":
                 member.payment_status = "failed"
                 member.is_active = False
+                # Stripe's retries are over: no renewal grace from here on.
+                renewal_given_up(member)
                 current_app.logger.warning(
                     "Subscription for Stripe Customer ID: %s was canceled due to failed payment.",
                     customer_id,
