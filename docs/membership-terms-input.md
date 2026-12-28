@@ -48,6 +48,9 @@ praktische Abwicklung über das Portal. Zwingende gesetzliche Rechte bleiben unb
 2. Bei einem Beitritt ab dem 1. Oktober ist bis 31. Dezember nichts zu zahlen; die Mitgliedschaft
    beginnt sofort.
 3. Soweit der Verein Zahlung auf Rechnung anbietet, ist die Rechnung binnen 30 Tagen zu zahlen.
+4. Am 30. und 31. Dezember kann die Zahlung mit Karte oder SEPA-Lastschrift nicht gestartet werden
+   (eine Grenze von Stripe). Die Anmeldung ist trotzdem möglich; die Zahlung wird ab 1. Jänner im
+   Mitgliederkonto mit „Zahlung fortsetzen" abgeschlossen. Erst dann beginnt die Mitgliedschaft.
 
 ### 5. Mitgliederkategorien
 

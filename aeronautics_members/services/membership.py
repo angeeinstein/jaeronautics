@@ -272,6 +272,24 @@ def renewal_in_flight(member, on_date=None):
     return latest.ends_on < today <= latest.ends_on + timedelta(days=RENEWAL_GRACE_DAYS)
 
 
+#: Stripe's Checkout refuses a trial that ends less than 48 hours away, and a membership's trial
+#: ends on 1 January: on 30 and 31 December it cannot start one (audit M14). An hour to spare.
+CHECKOUT_TRIAL_MIN_SECONDS = 49 * 3600
+
+
+def checkout_closed_until(now=None):
+    """The day paying by card or SEPA opens again, or None while it is open: the last two days
+    of the year (CHECKOUT_TRIAL_MIN_SECONDS before midnight on 1 January in the membership's time
+    zone). A signup goes ahead meanwhile; only its payment waits, resumed from the account page."""
+    from .clock import get_now_utc
+
+    now = now or get_now_utc()
+    new_year = first_day_of_year(datetime_to_membership_date(now).year + 1)
+    if start_of_day_unix(new_year) - now.timestamp() <= CHECKOUT_TRIAL_MIN_SECONDS:
+        return new_year
+    return None
+
+
 def renewal_given_up(member):
     """Stripe stopped collecting the renewal after its retries failed: the
     membership ends with the last recorded year, so renewal_in_flight no longer

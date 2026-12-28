@@ -22,6 +22,7 @@ from flask import current_app
 from flask_babel import _
 
 from ..config import STRIPE_PRICE_ID
+from . import ExternalServiceError
 from ..db_models import MembershipPeriod
 from ..security_utils import build_public_url
 from .clock import (
@@ -41,6 +42,7 @@ from .membership import (
     RESUMABLE_MEMBER_STATUSES,
     SUBSCRIPTION_GIVEN_UP_STATUSES,
     build_membership_cycle,
+    checkout_closed_until,
     format_membership_date_display,
     has_payment_evidence,
     invoice_coverage_year,
@@ -517,6 +519,17 @@ def checkout_idempotency_key(member, cycle, checkout_params):
     return key
 
 
+#: The error code when paying by card or SEPA cannot start (the last two days of the year).
+CHECKOUT_CLOSED = "checkout_closed"
+
+
+def checkout_closed_message(reopens, then):
+    """Why paying cannot start now, and ``then`` -- what to do on ``reopens``."""
+    return (f"Payments cannot be started on 30 and 31 December: our payment provider cannot begin a "
+            f"membership in the last two days of the year. From {format_membership_date_display(reopens)}, "
+            f"it works again. {then}")
+
+
 def create_checkout_session_for_member(member):
     """Start (or resume) the member's Checkout session for the current year.
 
@@ -532,6 +545,11 @@ def create_checkout_session_for_member(member):
         join_date = get_membership_today()
         price_details = get_stripe_membership_price()
         return existing, build_membership_cycle(join_date, price_details["unit_amount"])
+
+    reopens = checkout_closed_until()
+    if reopens is not None:
+        raise ExternalServiceError(
+            checkout_closed_message(reopens, "Please try again then."), code=CHECKOUT_CLOSED)
 
     stripe_settings = apply_runtime_stripe_config()
     price_id = stripe_settings.get("stripe_price_id") or STRIPE_PRICE_ID

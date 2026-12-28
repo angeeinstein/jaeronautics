@@ -380,6 +380,18 @@ the last one; *Send emails when card payments fail* on, so the member hears of
 it -- the portal sends no email of its own about a failed payment. The
 welcome email is only sent for somebody's first year, not when a renewal clears.
 
+## Joining on 30 and 31 December
+
+Stripe's payment page refuses a trial that ends less than 48 hours away, and a
+membership's trial ends on 1 January. So for the last 49 hours of the year
+(from 29 December, 23:00 Vienna time) the portal does not ask Stripe for a
+payment page for a membership (`membership.checkout_closed_until`). Signing
+up still works: the account and membership are saved, and the person is told
+to finish with *Resume payment* on their account page from 1 January
+(*Rejoin* for somebody rejoining). A payment page opened before is still
+offered. Paying by invoice is not affected. Team fees have their own rule for
+the days before a period starts.
+
 ## Changing a Fee
 
 The same for the membership (Settings -> Billing) and for a team (its form,
