@@ -236,7 +236,7 @@ class TestWhileStripeRetriesADeclinedRenewal:
             "id": "evt_declined_at_once", "type": "invoice.payment_failed", "created": _ts(NEW_YEAR),
             "data": {"object": {
                 "id": "in_2027", "customer": "cus_s", "subscription": "sub_s",
-                "billing_reason": "subscription_cycle",
+                "billing_reason": "subscription_cycle", "next_payment_attempt": _ts(date(2027, 1, 4)),
                 "lines": {"data": [{"period": {"start": _ts(NEW_YEAR), "end": _ts(date(2028, 1, 1))}}]},
             }},
         })
@@ -244,6 +244,27 @@ class TestWhileStripeRetriesADeclinedRenewal:
         assert _access(member) is True
         today["day"] = date(2027, 1, 15)
         assert _access(member) is True
+
+    def test_the_last_failure_arriving_after_the_cancellation_does_not_start_it_again(
+            self, app, client, monkeypatch, today, welcomes):
+        """Codex on PR #107: Stripe's last failed attempt and its cancellation come at about
+        the same time, in either order. The last one has no next attempt."""
+        member = _renewing_member()
+        today["day"] = date(2027, 1, 20)
+        _stripe_gave_up(client, monkeypatch, date(2027, 1, 20))
+
+        post_event(client, monkeypatch, {
+            "id": "evt_last_try", "type": "invoice.payment_failed", "created": _ts(date(2027, 1, 20)),
+            "data": {"object": {
+                "id": "in_2027", "customer": "cus_s", "subscription": "sub_s",
+                "billing_reason": "subscription_cycle", "next_payment_attempt": None,
+                "lines": {"data": [{"period": {"start": _ts(NEW_YEAR), "end": _ts(date(2028, 1, 1))}}]},
+            }},
+        })
+
+        db.session.refresh(member)
+        assert member.membership_ends_on == YEAR_END
+        assert _access(member) is False
 
     def test_also_when_stripe_only_says_past_due(self, app, client, monkeypatch, today, welcomes):
         member = _renewing_member()

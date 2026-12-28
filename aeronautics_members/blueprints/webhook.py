@@ -612,8 +612,12 @@ def process_stripe_event(event):
             member.payment_status = "failed"
             # A renewal declined at the first try: Stripe retries it, and the renewal grace
             # applies (membership.renewal_in_flight) -- also when the subscription went
-            # straight to past_due and never said "active" for the new year.
-            if event_type == "invoice.payment_failed" and data_object.get("billing_reason") == "subscription_cycle":
+            # straight to past_due and never said "active" for the new year. Only while
+            # Stripe will try again: the last failure carries no next attempt, and arriving
+            # after the cancellation it must not start the grace again.
+            if (event_type == "invoice.payment_failed"
+                    and data_object.get("billing_reason") == "subscription_cycle"
+                    and data_object.get("next_payment_attempt")):
                 renewal_attempted(member, invoice_coverage_year(data_object))
             # Decided afresh rather than kept: a first payment that failed must
             # not carry forward an is_active nothing ever paid for. A member
