@@ -49,6 +49,30 @@ phone).
 
 ## Open
 
+### Team fee by SEPA that clears after the team membership ended: check once
+
+- **Added:** 2026-12-29
+- **What:** on the test server, one Stripe event failed three times and was
+  never recorded: `checkout.session.async_payment_succeeded` for a team fee,
+  5 October 2026, 07:54 UTC ("Team payment event failed; deliver it again").
+  That morning Oprah Donaldson's account had two *Test Mitgliedschaft TDT*
+  subscriptions created and cancelled within minutes, the second at 07:54 --
+  so most likely a SEPA debit cleared for a team membership that had just
+  ended. Stripe keeps full event data only 30 days and the server's log was
+  gone, so the error itself is not known.
+- **Today's code** (`services/team_payments.py`, `_one_time_paid`) records
+  such a payment and tells the admins "A team fee was paid for a membership
+  that had already ended. Refund it in Stripe." -- probably added after that
+  event. So this is a check, not a known bug.
+- **How:** on the test server, join a team with a fee by SEPA (Stripe's test
+  IBAN clears after about three minutes), end the team membership before it
+  clears, then look that the payment is in the money list, the admins got the
+  refund message, and Admin > System health shows no failed event.
+- **Why:** on the live site the same would be somebody's money arriving with
+  nothing recorded (the maintainer: "maybe we should look into this a bit
+  more").
+- **Then:** if it fails, fix it; if not, strike this item.
+
 ### Privacy policy and membership terms drafts: brought up to date for the board
 
 - **Privacy policy published** (2026-11-20, in force that day, the members

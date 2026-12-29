@@ -90,6 +90,19 @@ class TestWhatItSays:
 
         assert membership["renews_on"] is None and membership["state"] == "ending"
 
+    @pytest.mark.parametrize("status, ends_on", [
+        ("canceled", THIS_YEAR_END),            # the subscription ended outright; the paid year runs
+        ("failed", THIS_YEAR_END),              # a payment being retried
+        ("expired", date(2020, 12, 31)),        # over
+    ])
+    def test_no_renewal_day_when_nothing_renews(self, client, member, status, ends_on):
+        """Seen on the test server (2026-12-29): "Renews 01.01.2027" beside "Subscription ended"."""
+        member.payment_status, member.membership_ends_on = status, ends_on
+        db.session.commit()
+        signed_in(client, _staff("boss@example.org", "admin"))
+
+        assert _get(client, member.user_id)["membership"]["renews_on"] is None
+
     def test_an_account_without_a_membership(self, client):
         boss = _staff("boss@example.org", "admin")
         signed_in(client, boss)

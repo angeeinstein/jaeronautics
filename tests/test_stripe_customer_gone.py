@@ -1,0 +1,86 @@
+"""A member whose Stripe customer was deleted in Stripe (seen on the test server, 2026-12-29:
+test customers deleted in a clean-up on 1 October). Deleting a customer ends its subscriptions,
+which can still be read; the billing page cannot be opened for it any more.
+
+Before: Manage billing said "unavailable, try again later" for ever, and Sync with Stripe found
+the ended subscription and kept the dead reference. Now both drop it, and the account page
+stops offering a billing page.
+"""
+from datetime import date
+
+import pytest
+import stripe
+
+from api_helpers import send, signed_in
+from conftest import db, make_member
+from aeronautics_members.db_models import AuditLog, Member
+from aeronautics_members.services import billing
+
+YEAR_END = date(date.today().year, 12, 31)
+
+
+@pytest.fixture
+def member(app):
+    return make_member(email="gone@example.com", payment_status="canceled", is_active=True,
+                       stripe_customer_id="cus_gone", stripe_subscription_id="sub_gone",
+                       membership_ends_on=YEAR_END, renewal_due_on=date(date.today().year + 1, 1, 1))
+
+
+def _no_such_customer(*_a, **_k):
+    raise stripe.InvalidRequestError("No such customer: 'cus_gone'", param="customer", code="resource_missing")
+
+
+def test_manage_billing_says_so_and_forgets_it(client, member, monkeypatch):
+    monkeypatch.setattr(stripe.billing_portal.Session, "create", _no_such_customer)
+
+    response = send(signed_in(client, member.user), "POST", "/api/v1/account/billing")
+
+    assert response.status_code == 409
+    error = response.get_json()["error"]
+    assert error["code"] == "billing_gone" and "no longer with our payment provider" in error["message"]
+    member = db.session.get(Member, member.id)
+    assert member.stripe_customer_id is None and member.stripe_subscription_id is None
+    assert db.session.query(AuditLog).filter_by(event_type="stripe_customer_gone").count() == 1
+    assert member.membership_ends_on == YEAR_END  # the paid year is not touched
+
+
+def test_other_stripe_errors_still_say_try_again(client, member, monkeypatch):
+    def down(*_a, **_k):
+        raise stripe.APIConnectionError("down")
+
+    monkeypatch.setattr(stripe.billing_portal.Session, "create", down)
+
+    response = send(signed_in(client, member.user), "POST", "/api/v1/account/billing")
+
+    assert response.status_code >= 500 or response.get_json()["error"]["code"] != "billing_gone"
+    assert db.session.get(Member, member.id).stripe_customer_id == "cus_gone"
+
+
+class TestSyncWithStripe:
+    def _subscription(self, monkeypatch, status):
+        monkeypatch.setattr(stripe.Subscription, "retrieve", lambda sid, *a, **k: {
+            "id": "sub_gone", "customer": "cus_gone", "status": status})
+
+    def test_an_ended_subscription_of_a_deleted_customer(self, app, member, monkeypatch):
+        self._subscription(monkeypatch, "canceled")
+        monkeypatch.setattr(stripe.Customer, "retrieve", lambda cid, *a, **k: {"id": "cus_gone", "deleted": True})
+
+        assert billing.get_latest_stripe_subscription_for_member(member) is None
+        assert member.stripe_customer_id is None and member.stripe_subscription_id is None
+
+    def test_an_ended_subscription_of_a_customer_still_there(self, app, member, monkeypatch):
+        self._subscription(monkeypatch, "canceled")
+        monkeypatch.setattr(stripe.Customer, "retrieve", lambda cid, *a, **k: {"id": "cus_gone"})
+
+        assert billing.get_latest_stripe_subscription_for_member(member)["id"] == "sub_gone"
+        assert member.stripe_customer_id == "cus_gone"
+
+    def test_a_running_subscription_does_not_ask_for_the_customer(self, app, member, monkeypatch):
+        self._subscription(monkeypatch, "active")
+
+        def asked(*_a, **_k):
+            raise AssertionError("asked Stripe for the customer")
+
+        monkeypatch.setattr(stripe.Customer, "retrieve", asked)
+
+        assert billing.get_latest_stripe_subscription_for_member(member)["id"] == "sub_gone"

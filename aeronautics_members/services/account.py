@@ -34,6 +34,7 @@ from .billing import (
     can_resume_payment,
     create_checkout_session_for_member,
     find_live_stripe_subscription,
+    forget_deleted_stripe_customer,
     sync_member_subscription_state_from_subscription,
 )
 from .clock import get_now_utc
@@ -355,6 +356,21 @@ def billing_url(member):
     except ValueError as exc:
         raise ConflictError(str(exc), code="no_billing") from None
     except stripe.StripeError as exc:
+        if getattr(exc, "code", None) == "resource_missing" and "customer" in str(exc).lower():
+            # Deleted in Stripe: nothing to manage there any more. Say so, once.
+            before = snapshot_member_for_audit(member)
+            customer_id = member.stripe_customer_id
+            forget_deleted_stripe_customer(member)
+            log_audit_event(
+                category="membership", event_type="stripe_customer_gone",
+                actor_user=member.user, target_user=member.user, target_member=member,
+                before=before, after=snapshot_member_for_audit(member),
+                metadata={"stripe_customer_id": customer_id},
+            )
+            db.session.commit()
+            raise ConflictError("Your billing details are no longer with our payment provider, so there is "
+                                "nothing to manage there. Your membership itself is unchanged.",
+                                code="billing_gone") from None
         current_app.logger.error("Could not create Stripe portal session for member_id=%s: %s", member.id, exc)
         raise ExternalServiceError("The billing page is unavailable. Please try again later.") from None
 

@@ -570,3 +570,22 @@ class TestWhenTheGraceRunsOut:
         member = db.session.get(Member, member.id)
         assert member.membership_ends_on == YEAR_END
         assert member.is_active is False and _access(member) is False
+
+
+class TestTheRenewalDayShown:
+    """Seen on the test server (2026-12-29): an ended membership still said "Renews 01.01.2027"."""
+
+    @pytest.mark.parametrize("status, ends_on, shown", [
+        ("paid", YEAR_END, True),
+        ("free_period", YEAR_END, True),
+        ("canceled", YEAR_END, False),
+        ("failed", YEAR_END, False),
+        ("expired", date(2026, 12, 28), False),
+    ])
+    def test_only_when_it_will_renew(self, app, today, status, ends_on, shown):
+        from aeronautics_members.api.account import _membership
+
+        member = make_member(email=f"{status}@example.com", payment_status=status, is_active=status != "expired",
+                             membership_ends_on=ends_on, renewal_due_on=NEW_YEAR)
+        today["day"] = date(2026, 12, 29)
+        assert (_membership(member, None).renews_on == NEW_YEAR) is shown

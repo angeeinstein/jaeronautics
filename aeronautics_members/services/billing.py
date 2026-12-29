@@ -314,6 +314,33 @@ def get_member_by_stripe_or_email(
     return None
 
 
+def forget_deleted_stripe_customer(member):
+    """The member's Stripe customer was deleted in Stripe -- by hand, or by a clean-up -- which
+    also ended its subscriptions. Drops both references, so the account page stops offering a
+    billing page Stripe cannot open, and a rejoin starts with a new customer. True if it did."""
+    if member is None or not member.stripe_customer_id:
+        return False
+    current_app.logger.warning(
+        "Stripe customer %s for member_id=%s was deleted in Stripe; clearing the stale references.",
+        member.stripe_customer_id, member.id,
+    )
+    member.stripe_customer_id = None
+    member.stripe_subscription_id = None
+    member.cancel_at_period_end = False
+    return True
+
+
+def _customer_deleted(customer_id):
+    """Whether Stripe says this customer was deleted (or never existed here)."""
+    try:
+        customer = stripe.Customer.retrieve(customer_id)
+    except stripe.StripeError as exc:
+        if getattr(exc, "code", None) == "resource_missing":
+            return True
+        raise
+    return bool(customer.get("deleted"))
+
+
 def get_latest_stripe_subscription_for_member(member):
     if member is None:
         return None
@@ -321,7 +348,16 @@ def get_latest_stripe_subscription_for_member(member):
     if member.stripe_subscription_id:
         apply_runtime_stripe_config()
         try:
-            return stripe.Subscription.retrieve(member.stripe_subscription_id)
+            subscription = stripe.Subscription.retrieve(member.stripe_subscription_id)
+            # Deleting a customer in Stripe ends its subscriptions, which can still be read:
+            # only an ended one can belong to a customer that is gone, so only then is it asked.
+            customer_id = subscription.get("customer")
+            customer_id = customer_id if isinstance(customer_id, str) else (customer_id or {}).get("id")
+            if (subscription.get("status") == "canceled" and customer_id
+                    and customer_id == member.stripe_customer_id and _customer_deleted(customer_id)):
+                forget_deleted_stripe_customer(member)
+                return None
+            return subscription
         except stripe.StripeError as exc:
             if getattr(exc, "code", None) != "resource_missing":
                 raise

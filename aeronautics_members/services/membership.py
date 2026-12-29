@@ -233,6 +233,24 @@ def member_has_active_access(member, on_date=None):
     return member.payment_status in ACTIVE_MEMBER_STATUSES or member.is_active
 
 
+#: A membership in one of these does not renew on its renewal day: Stripe's subscription is
+#: set to stop or has ended, the membership is over, or a payment is being retried.
+NOT_RENEWING_STATUSES = {"cancel_scheduled", "canceled", "failed", "expired", "dispute_lost"}
+
+
+def renewal_shown_on(member, on_date=None):
+    """The day the membership renews, as the account pages show it -- or None when it will not:
+    set to stop, ended or not started, or a payment being retried. The stored renewal day stays
+    as it was; it is only not said."""
+    if member is None or member.renewal_due_on is None or member.cancel_at_period_end:
+        return None
+    if member.payment_status in NOT_RENEWING_STATUSES:
+        return None
+    if not member_has_active_access(member, on_date):
+        return None
+    return member.renewal_due_on
+
+
 def renewal_in_flight(member, on_date=None):
     """Whether the member's year has ended while Stripe collects the next one.
 
