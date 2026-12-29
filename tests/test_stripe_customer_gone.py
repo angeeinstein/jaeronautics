@@ -68,6 +68,20 @@ class TestSyncWithStripe:
         assert billing.get_latest_stripe_subscription_for_member(member) is None
         assert member.stripe_customer_id is None and member.stripe_subscription_id is None
 
+    def test_a_missed_cancellation_is_recorded_first(self, app, member, monkeypatch):
+        """Codex on PR #108: the deletion's webhook never came, so the member still reads as paid."""
+        from aeronautics_members.services.membership import renewal_shown_on
+
+        member.payment_status = "paid"
+        db.session.commit()
+        self._subscription(monkeypatch, "canceled")
+        monkeypatch.setattr(stripe.Customer, "retrieve", lambda cid, *a, **k: {"id": "cus_gone", "deleted": True})
+
+        assert billing.get_latest_stripe_subscription_for_member(member) is None
+        assert member.payment_status == "canceled"
+        assert member.stripe_customer_id is None and member.stripe_subscription_id is None
+        assert member.membership_ends_on == YEAR_END and renewal_shown_on(member) is None
+
     def test_an_ended_subscription_of_a_customer_still_there(self, app, member, monkeypatch):
         self._subscription(monkeypatch, "canceled")
         monkeypatch.setattr(stripe.Customer, "retrieve", lambda cid, *a, **k: {"id": "cus_gone"})

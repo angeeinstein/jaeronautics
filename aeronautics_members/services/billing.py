@@ -355,6 +355,10 @@ def get_latest_stripe_subscription_for_member(member):
             customer_id = customer_id if isinstance(customer_id, str) else (customer_id or {}).get("id")
             if (subscription.get("status") == "canceled" and customer_id
                     and customer_id == member.stripe_customer_id and _customer_deleted(customer_id)):
+                # What the missed cancellation would have recorded comes first -- the paid
+                # period stays, nothing renews -- then the references go, so nothing later
+                # tries Stripe with them again.
+                sync_member_subscription_state_from_subscription(member, subscription)
                 forget_deleted_stripe_customer(member)
                 return None
             return subscription
