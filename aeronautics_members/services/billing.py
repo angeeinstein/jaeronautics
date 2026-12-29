@@ -53,7 +53,7 @@ from .membership import (
     set_member_membership_window,
     sync_member_active_state,
 )
-from .periods import active_periods, coverage_end, grant_calendar_year, grant_period
+from .periods import active_periods, coverage_end, grant_calendar_year, grant_period, project_coverage_onto_member
 from .settings import get_stripe_settings_map
 from .stripe_scope import scope_of_subscription
 from .payments import (  # noqa: F401 -- shared with the teams; imported from here too
@@ -314,39 +314,67 @@ def get_member_by_stripe_or_email(
     return None
 
 
-def forget_deleted_stripe_customer(member):
-    """The member's Stripe customer was deleted in Stripe -- by hand, or by a clean-up -- which
-    also ended its subscriptions. Drops both references, so the account page stops offering a
-    billing page Stripe cannot open, and a rejoin starts with a new customer. True if it did."""
-    if member is None or not member.stripe_customer_id:
-        return False
-    current_app.logger.warning(
-        "Stripe customer %s for member_id=%s was deleted in Stripe; clearing the stale references.",
-        member.stripe_customer_id, member.id,
-    )
-    member.stripe_customer_id = None
-    member.stripe_subscription_id = None
-    member.cancel_at_period_end = False
-    # Deleting a customer ends its subscriptions, so nothing renews -- also when the webhook
-    # saying so never came. "Subscription ended" keeps the paid period running; it is a member
-    # status, so only where a recorded period stands behind it. A first payment still
-    # collecting keeps its own status: nothing was paid.
-    recorded = any(p.revoked_at is None for p in (member.membership_periods or []))
-    if member.payment_status in {"paid", "cancel_scheduled"} or (
-            recorded and member.payment_status in {"free_period", "processing"}):
-        member.payment_status = "canceled"
-    return True
+#: Statuses under which a membership still expects Stripe to collect: only for these is a
+#: cancelled subscription's customer looked up, so an ex-member costs no extra request.
+_STILL_EXPECTING_STRIPE = {"paid", "free_period", "processing", "cancel_scheduled", "failed"}
 
 
-def _customer_deleted(customer_id):
-    """Whether Stripe says this customer was deleted (or never existed here)."""
+def stripe_customer_state(customer_id):
+    """What Stripe says of a customer: "deleted" (it knows it, and it was deleted), "unknown"
+    (it does not know it at all -- also what a wrong key or the other mode answers, so it proves
+    nothing), or "exists". Other StripeErrors go up."""
     try:
         customer = stripe.Customer.retrieve(customer_id)
     except stripe.StripeError as exc:
         if getattr(exc, "code", None) == "resource_missing":
-            return True
+            return "unknown"
         raise
-    return bool(customer.get("deleted"))
+    return "deleted" if customer.get("deleted") else "exists"
+
+
+def settle_deleted_stripe_customer(member, subscription=None):
+    """The member's Stripe customer was deleted in Stripe -- by hand, or by a clean-up -- which
+    ended its subscriptions. Only for a deletion Stripe confirmed (stripe_customer_state).
+
+    The last chance to record what missed webhooks would have, so in this order: a paid year the
+    ledger lacks (asked for whatever the cached dates say), the ended subscription, the year
+    being collected that is not coming; then the references go, so the account page stops
+    offering a billing page Stripe cannot open and a rejoin starts with a new customer. When
+    Stripe cannot be asked for the invoices, the StripeError goes up before anything is dropped.
+    """
+    from .audit import log_audit_event, snapshot_member_for_audit
+
+    if member is None or not member.stripe_customer_id:
+        return False
+    before = snapshot_member_for_audit(member)
+    customer_id = member.stripe_customer_id
+    if subscription is not None:
+        if record_paid_invoices_missing_from_ledger(member, subscription, always=True):
+            project_coverage_onto_member(member)
+        sync_member_subscription_state_from_subscription(member, subscription)
+    renewal_given_up(member)  # a year being collected is not coming (no-op for a recorded one)
+    member.stripe_customer_id = None
+    member.stripe_subscription_id = None
+    member.cancel_at_period_end = False
+    # Nothing renews now. Paid time still running reads "Subscription ended"; anything else --
+    # a first payment that was still being collected, a renewal that failed -- is over.
+    if member_has_active_access(member):
+        if member.payment_status in _STILL_EXPECTING_STRIPE:
+            member.payment_status = "canceled"
+    elif member.payment_status in _STILL_EXPECTING_STRIPE | {"canceled"}:
+        member.payment_status = "expired"  # also over what the sync above called "ended"
+    member.is_active = member_has_active_access(member)
+    current_app.logger.warning(
+        "Stripe customer %s for member_id=%s was deleted in Stripe; recorded what was missing and "
+        "cleared the references.", customer_id, member.id,
+    )
+    log_audit_event(
+        category="membership", event_type="stripe_customer_gone",
+        actor_user=None, target_user=member.user, target_member=member,
+        before=before, after=snapshot_member_for_audit(member),
+        metadata={"stripe_customer_id": customer_id},
+    )
+    return True
 
 
 def get_latest_stripe_subscription_for_member(member):
@@ -355,25 +383,9 @@ def get_latest_stripe_subscription_for_member(member):
 
     if member.stripe_subscription_id:
         apply_runtime_stripe_config()
+        subscription = None
         try:
             subscription = stripe.Subscription.retrieve(member.stripe_subscription_id)
-            # Deleting a customer in Stripe ends its subscriptions, which can still be read:
-            # only an ended one can belong to a customer that is gone, so only then is it asked.
-            customer_id = subscription.get("customer")
-            customer_id = customer_id if isinstance(customer_id, str) else (customer_id or {}).get("id")
-            if (subscription.get("status") == "canceled" and customer_id
-                    and customer_id == member.stripe_customer_id and _customer_deleted(customer_id)):
-                # What missed webhooks would have recorded comes first -- a paid year the
-                # ledger lacks, then the cancellation (the paid period stays, nothing renews)
-                # -- and only then do the references go, so nothing later tries Stripe with
-                # them again, and nothing could repair it afterwards. So when Stripe cannot be
-                # asked for the invoices, the StripeError goes up and the references stay, for
-                # the next try.
-                record_paid_invoices_missing_from_ledger(member, subscription)
-                sync_member_subscription_state_from_subscription(member, subscription)
-                forget_deleted_stripe_customer(member)
-                return None
-            return subscription
         except stripe.StripeError as exc:
             if getattr(exc, "code", None) != "resource_missing":
                 raise
@@ -385,6 +397,20 @@ def get_latest_stripe_subscription_for_member(member):
                 member.id,
             )
             member.stripe_subscription_id = None
+        if subscription is not None:
+            # Deleting a customer in Stripe ends its subscriptions, which can still be read. Only
+            # an ended one can belong to a customer that is gone, and only a membership still
+            # expecting Stripe needs to know -- so only then is the customer asked. Errors from
+            # here on go up: nothing is dropped on a guess.
+            customer_id = subscription.get("customer")
+            customer_id = customer_id if isinstance(customer_id, str) else (customer_id or {}).get("id")
+            if (subscription.get("status") == "canceled" and customer_id
+                    and customer_id == member.stripe_customer_id
+                    and member.payment_status in _STILL_EXPECTING_STRIPE
+                    and stripe_customer_state(customer_id) == "deleted"):
+                settle_deleted_stripe_customer(member, subscription)
+                return None
+            return subscription
 
     if not member.stripe_customer_id:
         return None
@@ -395,7 +421,14 @@ def get_latest_stripe_subscription_for_member(member):
     except stripe.StripeError as exc:
         if getattr(exc, "code", None) != "resource_missing":
             raise
-        forget_deleted_stripe_customer(member)  # gone, and its subscriptions with it
+        # Stripe does not know the customer: deleted long ago, or a wrong key. Only the
+        # reference goes (as it always did); the membership is left as it is.
+        current_app.logger.warning(
+            "Stripe customer %s for member_id=%s no longer exists; clearing the stale reference.",
+            member.stripe_customer_id,
+            member.id,
+        )
+        member.stripe_customer_id = None
         return None
     subscriptions = subscription_list.get("data", []) if hasattr(subscription_list, "get") else []
     # Newest first. A team fee on the same customer is not the membership.
@@ -948,7 +981,7 @@ def sync_member_subscription_state_from_subscription(member, subscription):
     return changed
 
 
-def record_paid_invoices_missing_from_ledger(member, subscription):
+def record_paid_invoices_missing_from_ledger(member, subscription, *, always=False):
     """Record paid years the ledger missed. Returns how many periods were added.
 
     The safety net above advances the cached dates when an invoice.paid
@@ -972,7 +1005,9 @@ def record_paid_invoices_missing_from_ledger(member, subscription):
         return 0
     cached_end = member.membership_ends_on
     ledger_end = coverage_end(member)
-    if cached_end is None or (ledger_end is not None and ledger_end >= cached_end):
+    # ``always``: the last chance before the references go (a deleted customer), where the
+    # cached dates may never have moved -- every renewal webhook missed.
+    if not always and (cached_end is None or (ledger_end is not None and ledger_end >= cached_end)):
         return 0
     subscription_id = subscription.get("id")
     if not subscription_id:

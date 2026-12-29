@@ -145,11 +145,24 @@ class TestSyncWithStripe:
             "id": "sub_gone", "customer": "cus_gone", "status": status})
 
     def test_an_ended_subscription_of_a_deleted_customer(self, app, member, monkeypatch):
+        member.payment_status = "paid"
         self._subscription(monkeypatch, "canceled")
         monkeypatch.setattr(stripe.Customer, "retrieve", lambda cid, *a, **k: {"id": "cus_gone", "deleted": True})
 
         assert billing.get_latest_stripe_subscription_for_member(member) is None
         assert member.stripe_customer_id is None and member.stripe_subscription_id is None
+
+    def test_an_ex_member_costs_no_extra_request(self, app, member, monkeypatch):
+        """Already recorded as ended: its customer is not looked up on every sync (Manage
+        billing still finds a deleted one)."""
+        self._subscription(monkeypatch, "canceled")
+
+        def asked(*_a, **_k):
+            raise AssertionError("asked Stripe for the customer")
+
+        monkeypatch.setattr(stripe.Customer, "retrieve", asked)
+
+        assert billing.get_latest_stripe_subscription_for_member(member)["id"] == "sub_gone"
 
     def test_a_missed_cancellation_is_recorded_first(self, app, member, monkeypatch):
         """Codex on PR #108: the deletion's webhook never came, so the member still reads as paid."""
@@ -208,3 +221,92 @@ class TestSyncWithStripe:
         monkeypatch.setattr(stripe.Customer, "retrieve", asked)
 
         assert billing.get_latest_stripe_subscription_for_member(member)["id"] == "sub_gone"
+
+
+class TestFoundByTheSecondReviews:
+    """Haiku, Sonnet and Opus reviewing PR #108 (2026-12-29)."""
+
+    def _renewing(self, status, ends_on):
+        from aeronautics_members.db_models import MembershipPeriod
+        from aeronautics_members.services import periods
+
+        member = make_member(email=f"{status}@example.com", payment_status=status, is_active=True,
+                             stripe_customer_id="cus_gone", stripe_subscription_id="sub_gone",
+                             membership_ends_on=ends_on)
+        last_year = date.today().year - 1
+        periods.grant_period(member, date(last_year, 1, 1), date(last_year, 12, 31),
+                             MembershipPeriod.REASON_PAID, stripe_invoice_id=f"in_{status}",
+                             stripe_subscription_id="sub_gone")
+        db.session.commit()
+        return member
+
+    @pytest.mark.parametrize("status", ["failed", "processing"])
+    def test_deleted_while_a_renewal_was_being_collected(self, app, monkeypatch, status):
+        """The year being collected is not coming: the cached end goes back, and the person is
+        no longer counted as active (it stayed 31.12. of this year, is_active True)."""
+        member = self._renewing(status, YEAR_END)
+
+        billing.get_latest_stripe_subscription_for_member(member)
+
+        assert member.membership_ends_on == date(date.today().year - 1, 12, 31)
+        assert member.is_active is False and member.payment_status == "expired"
+        assert member.stripe_customer_id is None
+
+    def test_every_renewal_webhook_missed(self, app, monkeypatch):
+        """Paid at Stripe, but neither invoice.paid nor the update came, so the cached end never
+        moved: the paid invoices are asked for all the same before the references go."""
+        from datetime import datetime, timezone
+
+        from aeronautics_members.services.periods import coverage_end
+
+        member = self._renewing("paid", date(date.today().year - 1, 12, 31))
+        start = int(datetime(date.today().year, 1, 1, 6, tzinfo=timezone.utc).timestamp())
+        monkeypatch.setattr(stripe.Invoice, "list", lambda *a, **k: {"data": [{
+            "id": "in_this_year", "amount_paid": 1500, "status_transitions": {"paid_at": start},
+            "lines": {"data": [{"period": {"start": start, "end": start + 365 * 86400}}]},
+        }]})
+
+        billing.get_latest_stripe_subscription_for_member(member)
+
+        assert coverage_end(member) == YEAR_END and member.membership_ends_on == YEAR_END
+        assert member.payment_status == "canceled" and member.is_active is True
+
+    def test_a_rejoiners_first_payment_is_not_made_a_member(self, app, monkeypatch):
+        """A paid year long ago, a new subscription whose first debit was still processing."""
+        member = self._renewing("processing", YEAR_END)
+        member.stripe_subscription_id = "sub_new"
+        member.membership_periods[0].stripe_subscription_id = "sub_old"
+        db.session.commit()
+        monkeypatch.setattr(stripe.Subscription, "retrieve", lambda sid, *a, **k: {
+            "id": "sub_new", "customer": "cus_gone", "status": "canceled"})
+
+        billing.get_latest_stripe_subscription_for_member(member)
+
+        assert member.payment_status != "canceled" and member.is_active is False
+
+    def test_a_customer_stripe_does_not_know_changes_nothing(self, client, member, monkeypatch):
+        """A wrong key or the other mode also answers "No such customer": only a deletion
+        Stripe confirms ends anything."""
+        member.payment_status = "paid"
+        db.session.commit()
+        monkeypatch.setattr(stripe.billing_portal.Session, "create", _no_such_customer)
+        monkeypatch.setattr(stripe.Customer, "retrieve", _no_such_customer)
+
+        response = send(signed_in(client, member.user), "POST", "/api/v1/account/billing")
+
+        assert response.get_json()["error"]["code"] != "billing_gone"
+        member = db.session.get(Member, member.id)
+        assert member.payment_status == "paid" and member.stripe_customer_id == "cus_gone"
+
+    def test_an_error_while_recording_keeps_the_references(self, app, monkeypatch):
+        """A "no such ..." from the invoice lookup is not "subscription gone"."""
+        member = self._renewing("paid", YEAR_END)
+
+        def missing(*_a, **_k):
+            raise stripe.InvalidRequestError("No such subscription", param="subscription", code="resource_missing")
+
+        monkeypatch.setattr(stripe.Invoice, "list", missing)
+
+        with pytest.raises(stripe.StripeError):
+            billing.get_latest_stripe_subscription_for_member(member)
+        assert member.stripe_customer_id == "cus_gone" and member.stripe_subscription_id == "sub_gone"

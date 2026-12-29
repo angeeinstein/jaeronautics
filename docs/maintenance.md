@@ -385,9 +385,20 @@ clearing after the free months is not refused.
 Webhooks come late and out of order, so the grace is only started while Stripe,
 asked at that moment, still collects the subscription (when Stripe cannot be
 asked, it starts, and the night's check sets it right). Cancelled for any
-reason during the grace, the year being collected is dropped too. When the 21
+reason during the grace, the year being collected is dropped too. When the 35
 days run out without a final word from Stripe, the night's run ends it as if
-Stripe had given up. The account page's *Paid until* and the cancel and delete
+Stripe had given up.
+
+A Stripe customer **deleted in Stripe** (by hand, or a clean-up) ends its
+subscriptions without the portal necessarily hearing of it. The portal only
+acts on a deletion Stripe confirms -- "No such customer" alone is also what a
+wrong key or the other mode answers, and then nothing changes. Confirmed, it
+records first what missed webhooks would have (a paid year, the ended
+subscription, the renewal year that is not coming), then drops the references
+and notes it in the audit log (`stripe_customer_gone`): paid time still running
+reads *Subscription ended*, anything else *Expired*, with *Rejoin* offered. The
+nightly sync looks for it only for memberships still expecting Stripe to
+collect; *Manage billing* finds it for anyone. The account page's *Paid until* and the cancel and delete
 notes show what the ledger holds, not the year Stripe is still collecting.
 
 The welcome email is only sent for somebody's first year, not when a renewal

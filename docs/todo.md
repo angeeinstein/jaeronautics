@@ -49,6 +49,23 @@ phone).
 
 ## Open
 
+### Account page: two small things while a renewal is retried, or billing is gone
+
+- **Added:** 2026-12-29 (from the reviews of PR #108)
+- **What:**
+  1. The overview tile on My Account (`frontend/src/pages/account/Account.tsx`,
+     the membership tile) says "Does not renew" whenever the API sends no
+     renewal day -- also while Stripe is still retrying a declined renewal
+     (status *Payment failed*), which can now last up to 35 days. It should
+     say something like "Payment being retried" then.
+  2. After *Manage billing* answers that the billing details are gone
+     (`billing_gone`), `useBilling` in
+     `frontend/src/pages/account/Membership.tsx` only shows the message; the
+     page keeps its old state and button until a reload. Refetch the account
+     data on that answer.
+- **Why:** wrong or stale words on the member's own page; access itself is
+  right in both cases.
+
 ### Team fee by SEPA that clears after the team membership ended: check once
 
 - **Added:** 2026-12-29

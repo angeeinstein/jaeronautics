@@ -34,8 +34,8 @@ from .billing import (
     can_resume_payment,
     create_checkout_session_for_member,
     find_live_stripe_subscription,
-    forget_deleted_stripe_customer,
-    get_latest_stripe_subscription_for_member,
+    settle_deleted_stripe_customer,
+    stripe_customer_state,
     sync_member_subscription_state_from_subscription,
 )
 from .clock import get_now_utc
@@ -358,31 +358,27 @@ def billing_url(member):
         raise ConflictError(str(exc), code="no_billing") from None
     except stripe.StripeError as exc:
         if getattr(exc, "code", None) == "resource_missing" and "customer" in str(exc).lower():
-            # Deleted in Stripe: nothing to manage there any more. Say so, once.
-            before = snapshot_member_for_audit(member)
-            customer_id = member.stripe_customer_id
+            # Stripe does not know the customer. Only a deletion Stripe confirms ends anything --
+            # a wrong key or the other mode answers the same -- and then everything missed is
+            # recorded first (billing.settle_deleted_stripe_customer). When Stripe cannot be
+            # asked, nothing is dropped and the person is asked to try again.
             try:
-                # What Stripe still has of the ended subscription, recorded first (this also
-                # drops the references when the customer is gone).
-                get_latest_stripe_subscription_for_member(member)
+                if stripe_customer_state(member.stripe_customer_id) == "deleted":
+                    subscription = None
+                    if member.stripe_subscription_id:
+                        try:
+                            subscription = stripe.Subscription.retrieve(member.stripe_subscription_id)
+                        except stripe.StripeError as sub_exc:
+                            if getattr(sub_exc, "code", None) != "resource_missing":
+                                raise
+                    settle_deleted_stripe_customer(member, subscription)
+                    db.session.commit()
+                    raise ConflictError("Your billing details are no longer with our payment provider, so "
+                                        "there is nothing to manage there.", code="billing_gone") from None
             except stripe.StripeError as lookup_exc:
-                # Not now: the references stay, so a paid year missing from the ledger can
-                # still be found on the next try.
                 db.session.rollback()
-                current_app.logger.error("Could not reconcile deleted Stripe customer for member_id=%s: %s",
+                current_app.logger.error("Could not check the Stripe customer of member_id=%s: %s",
                                          member.id, lookup_exc)
-                raise ExternalServiceError("The billing page is unavailable. Please try again later.") from None
-            forget_deleted_stripe_customer(member)
-            log_audit_event(
-                category="membership", event_type="stripe_customer_gone",
-                actor_user=member.user, target_user=member.user, target_member=member,
-                before=before, after=snapshot_member_for_audit(member),
-                metadata={"stripe_customer_id": customer_id},
-            )
-            db.session.commit()
-            raise ConflictError("Your billing details are no longer with our payment provider, so there is "
-                                "nothing to manage there. Your membership itself is unchanged.",
-                                code="billing_gone") from None
         current_app.logger.error("Could not create Stripe portal session for member_id=%s: %s", member.id, exc)
         raise ExternalServiceError("The billing page is unavailable. Please try again later.") from None
 
