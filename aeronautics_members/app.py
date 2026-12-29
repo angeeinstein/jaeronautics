@@ -100,7 +100,12 @@ try:
         NotificationService,
         normalize_notification_settings,
     )
-    from .security_utils import build_public_url, is_trusted_host, normalize_public_base_url
+    from .security_utils import (
+        build_public_url,
+        is_trusted_host,
+        normalize_public_base_url,
+        request_json_or_none,
+    )
 except ImportError:
     from db_models import (
         AuditLog,
@@ -156,7 +161,12 @@ except ImportError:
         NotificationService,
         normalize_notification_settings,
     )
-    from security_utils import build_public_url, is_trusted_host, normalize_public_base_url
+    from security_utils import (
+        build_public_url,
+        is_trusted_host,
+        normalize_public_base_url,
+        request_json_or_none,
+    )
 
 # Configuration lives in config.py, a leaf module the service layer can import
 # without depending on this one. Re-exported here so existing imports keep working.
@@ -430,7 +440,7 @@ def rate_limit_network_and_address():
     account lock that account's guessing from that network, and nobody else's.
     The address is hashed so the limiter's store holds no email addresses.
     """
-    body = request.get_json(silent=True) if request.is_json else None
+    body = request_json_or_none() if request.is_json else None
     sent = body if isinstance(body, dict) else request.form
     address = str(sent.get("email") or sent.get("email_private") or "").strip().lower()
     digest = hashlib.sha256(address.encode("utf-8")).hexdigest()[:16] if address else "-"
@@ -4650,23 +4660,31 @@ def create_app(config_overrides=None):
             return api_error(405, "method_not_allowed", "Not possible with this method.")
         return e
 
-    def _told_admins_lately(endpoint):
-        """Whether the admins were told of a server error at this endpoint within the hour: the
-        same error a hundred times is one message, not a hundred (it is logged every time)."""
-        since = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=1)
-        recent = db.session.execute(
-            db.select(NotificationEvent.payload).where(
-                NotificationEvent.event_type == "internal_server_error",
-                NotificationEvent.queued_at >= since,
-            ).limit(200)
-        ).scalars().all()
-        return any((payload or {}).get("endpoint") == endpoint for payload in recent)
+    def _told_admins_lately(endpoint, error_kind):
+        """Whether the admins were told of this kind of server error at this endpoint within the
+        hour: the same error a hundred times is one message, not a hundred (it is logged every
+        time). When that cannot be looked up -- the database may be why it failed -- they are."""
+        try:
+            since = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=1)
+            recent = db.session.execute(
+                db.select(NotificationEvent.payload).where(
+                    NotificationEvent.event_type == "internal_server_error",
+                    NotificationEvent.queued_at >= since,
+                ).order_by(NotificationEvent.queued_at.desc()).limit(200)
+            ).scalars().all()
+        except Exception:  # noqa: BLE001
+            db.session.rollback()
+            return False
+        return any((payload or {}).get("endpoint") == endpoint and (payload or {}).get("kind") == error_kind
+                   for payload in recent)
 
     @app.errorhandler(500)
     def internal_server_error(e):
         app.logger.error(f"Internal Server Error: {e}")
         db.session.rollback()
-        if _told_admins_lately(request.endpoint):
+        original = getattr(e, "original_exception", None) or e
+        error_kind = type(original).__name__
+        if _told_admins_lately(request.endpoint, error_kind):
             if is_api_request():
                 return api_error(500, "server_error", "Something went wrong on our side. Please try again later.")
             return error_page(500, "Something went wrong",
@@ -4679,6 +4697,7 @@ def create_app(config_overrides=None):
                 "path": request.path,
                 "method": request.method,
                 "endpoint": request.endpoint,
+                "kind": error_kind,
                 "error": str(e),
             },
             target_user=current_user._get_current_object() if current_user.is_authenticated else None,

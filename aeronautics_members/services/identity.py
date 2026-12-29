@@ -59,19 +59,27 @@ def build_password_reset_token(user, sent_to=None):
 
 
 def finish_password_reset(user, token_data, password):
-    """Set the new password from a reset link. A link sent to the private address proves that
-    address: it counts as confirmed. Confirmed this way for the first time, a university address
-    confirmed before it must be confirmed again -- it may have been planted by whoever signed up
-    with somebody else's private address (and it is where resets went while the private address
-    was unconfirmed)."""
+    """Set the new password from a reset link. Returns True when the university address must now
+    be confirmed again -- the caller sends its link.
+
+    A link sent to the private address proves that address: it counts as confirmed (one from
+    before links said where they went proves nothing). Confirmed this way for the first time, a
+    university address confirmed earlier must be confirmed again, and its old links stop working:
+    it may have been planted by whoever signed up with somebody else's private address, and
+    resets went to it while the private address was unconfirmed."""
     user.set_password(password)
-    if (token_data or {}).get("to", "private") != "private" or user.email_is_verified:
-        return
+    if (token_data or {}).get("to") != "private" or user.email_is_verified:
+        return False
     user.email_verified_at = get_now_utc()
     member = getattr(user, "member", None)
-    if (member is not None and member.email_work_verified_at is not None
-            and not institute_is_account_address(member)):
-        member.email_work_verified_at = None
+    if member is None or not member.email_work:
+        return False
+    if institute_is_account_address(member):
+        confirm_institute_with_account(member)  # one address, one confirmation
+        return False
+    member.email_work_verified_at = None
+    rotate_work_email_verification_nonce(member)  # links sent before do nothing now
+    return True
 
 
 def rotate_email_verification_nonce(user):
@@ -242,9 +250,24 @@ def mark_work_email_verified_from_token(token_data, member):
         return False
     if member.email_work_is_verified:
         return False
+    if is_another_accounts_login(member.email_work, member):
+        # It signs in to that account already; confirmed here it would sign in nowhere.
+        return False
     member.email_work_verified_at = get_now_utc()
     _unconfirm_elsewhere(member)
     return True
+
+
+def is_another_accounts_login(address, member=None):
+    """Whether ``address`` is the login of an account other than ``member``'s."""
+    address = (address or "").strip().lower()
+    if not address:
+        return False
+    query = db.select(User.id).where(func.lower(User.email) == address)
+    own = getattr(member, "user_id", None)
+    if own is not None:
+        query = query.where(User.id != own)
+    return db.session.execute(query.limit(1)).first() is not None
 
 
 def _unconfirm_elsewhere(member):
@@ -298,7 +321,7 @@ def user_for_login_address(address):
     # Exactly the address typed: the database's comparison also takes accented or full-width
     # spellings for the same one, and each would get its own count of wrong passwords.
     user = db.session.execute(db.select(User).filter_by(email=address)).scalar_one_or_none()
-    if user is not None and (user.email or "") == address:
+    if user is not None and (user.email or "").strip().lower() == address:
         return user
     holders = [member for member in db.session.execute(
         db.select(Member).where(

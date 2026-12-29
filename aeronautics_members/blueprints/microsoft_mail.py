@@ -10,6 +10,7 @@ portal); the message is read in a thread of its own.
 
 from flask import Blueprint, current_app, request
 
+from ..security_utils import request_json_or_none
 from ..services import mail_replies
 
 microsoft_mail_bp = Blueprint("microsoft_mail", __name__)
@@ -21,7 +22,7 @@ def notification():
     token = request.args.get("validationToken")
     if token is not None:
         return current_app.response_class(token[:1024], mimetype="text/plain")
-    found = mail_replies.notified(request.get_json(silent=True))
+    found = mail_replies.notified(request_json_or_none())
     app = current_app._get_current_object()
     for account_id, graph_id in found:
         mail_replies.start_now(app, mail_replies.take_notified, account_id, graph_id)

@@ -37,6 +37,7 @@ from ..services.identity import (
     TOKEN_MAX_AGE_PASSWORD_RESET,
     finish_password_reset,
     read_token,
+    send_work_email_verification_email,
     rotate_password_reset_nonce,
     send_password_reset_email,
     user_for_login_address,
@@ -178,6 +179,18 @@ def password_reset(token, body):
     user, data = _reset_link(token)
     if len(body.password) < 8:
         raise ValidationError("Please check the form.", details={"fields": {"password": "At least 8 characters, please."}})
-    finish_password_reset(user, data, body.password)
+    reconfirm = finish_password_reset(user, data, body.password)
     db.session.commit()
+    if reconfirm:
+        # The university address was confirmed before the private one: it is confirmed anew,
+        # by whoever reads it. Until then the private address signs in.
+        try:
+            send_work_email_verification_email(current_app._get_current_object(), user.member)
+            db.session.commit()
+        except Exception as exc:  # noqa: BLE001 -- the new password stands either way
+            db.session.rollback()
+            current_app.logger.warning("Could not send the university confirmation after a reset for user_id=%s: %s",
+                                       user.id, exc)
+        return SaidOut(text=f"Your password has been changed. Sign in with {user.email}. We sent a link to "
+                            "your university address to confirm it again.")
     return SaidOut(text="Your password has been changed. You can sign in now.")

@@ -45,6 +45,7 @@ from flask_login import current_user
 from pydantic import BaseModel, ConfigDict, PlainSerializer
 from pydantic import ValidationError as InputError
 
+from ..security_utils import request_json_or_none
 from ..services import ServiceError
 
 api_bp = Blueprint("api", __name__, url_prefix="/api/v1")
@@ -165,17 +166,16 @@ class Api:
                 if permissions and not all(current_user.can(p) for p in permissions):
                     return error(403, "forbidden", "You do not have permission to do this.")
                 arguments = dict(path_args)
-                if max_body is not None and (request.content_length or 0) > max_body:
+                if max_body is not None and (
+                        (request.content_length or 0) > max_body
+                        # Sent without its length: what arrived (never more than the site's limit).
+                        or (not request.content_length and len(request.get_data(cache=True)) > max_body)):
                     return error(413, "too_large", "The request is too large.")
                 try:
                     if query is not None:
                         arguments["query"] = query.model_validate(request.args.to_dict())
                     if body is not None:
-                        try:
-                            data = request.get_json(silent=True)
-                        except (RecursionError, ValueError):
-                            # Nested too deep to read: an invalid request, not our fault.
-                            data = None
+                        data = request_json_or_none()
                         if data is None:
                             return error(400, "validation_error", "The request needs a JSON body.")
                         arguments["body"] = body.model_validate(data)

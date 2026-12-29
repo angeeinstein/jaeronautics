@@ -208,8 +208,11 @@ def sync_member_primary_email(member, new_email):
     existing_member = db.session.execute(
         db.select(Member).filter(Member.email_private == new_email, Member.id != member.id)
     ).scalar_one_or_none()
-    if existing_member is not None or is_others_confirmed_work_address(new_email, member):
-        # Also another member's confirmed university address: it signs in to their account.
+    if existing_member is not None or (
+            new_email != (member.email_private or "").strip().lower()
+            and is_others_confirmed_work_address(new_email, member)):
+        # Also another member's confirmed university address, when it becomes the private one:
+        # it signs in to their account. (An address kept as it was is not refused here.)
         raise ValueError(_("A membership profile with this email address already exists."))
 
     if member.user is not None:

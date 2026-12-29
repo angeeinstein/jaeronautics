@@ -116,7 +116,11 @@ def sender_of(user):
     return name, user.email
 
 
-_SECRET_LOOKING = re.compile(r"^[A-Za-z0-9_\-.~%=]{20,}$")
+# A token in a link: long, and with what a page name does not have -- capitals, digits mixed
+# with dots or underscores (itsdangerous tokens have all of these). "create-membership-profile"
+# is kept.
+_TOKEN_CHARS = re.compile(r"^[A-Za-z0-9_\-.~%=]{20,}$")
+_TOKEN_SIGNS = re.compile(r"[A-Z_.=%~]")
 
 
 def page_without_secrets(page):
@@ -126,8 +130,12 @@ def page_without_secrets(page):
     page = (page or "").strip()
     if not page:
         return None
-    parts = urlsplit(page)
-    path = "/".join("…" if _SECRET_LOOKING.match(part) else part for part in (parts.path or "").split("/"))
+    try:
+        parts = urlsplit(page)
+    except ValueError:
+        return None
+    path = "/".join("…" if _TOKEN_CHARS.match(part) and _TOKEN_SIGNS.search(part) else part
+                    for part in (parts.path or "").split("/"))
     origin = f"{parts.scheme}://{parts.netloc}" if parts.scheme and parts.netloc else ""
     return (origin + path)[:200] or None
 
