@@ -363,9 +363,16 @@ def get_latest_stripe_subscription_for_member(member):
             customer_id = customer_id if isinstance(customer_id, str) else (customer_id or {}).get("id")
             if (subscription.get("status") == "canceled" and customer_id
                     and customer_id == member.stripe_customer_id and _customer_deleted(customer_id)):
-                # What the missed cancellation would have recorded comes first -- the paid
-                # period stays, nothing renews -- then the references go, so nothing later
-                # tries Stripe with them again.
+                # What missed webhooks would have recorded comes first -- a paid year the
+                # ledger lacks, then the cancellation (the paid period stays, nothing renews)
+                # -- and only then do the references go, so nothing later tries Stripe with
+                # them again, and nothing could repair it afterwards.
+                try:
+                    record_paid_invoices_missing_from_ledger(member, subscription)
+                except stripe.StripeError as exc:
+                    current_app.logger.warning(
+                        "Could not check paid invoices of deleted customer %s for member_id=%s: %s",
+                        customer_id, member.id, exc)
                 sync_member_subscription_state_from_subscription(member, subscription)
                 forget_deleted_stripe_customer(member)
                 return None

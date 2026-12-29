@@ -127,6 +127,33 @@ class TestSyncWithStripe:
         assert member.stripe_customer_id is None and member.stripe_subscription_id is None
         assert member.membership_ends_on == YEAR_END and renewal_shown_on(member) is None
 
+    def test_a_paid_year_the_ledger_missed_is_recorded_first(self, app, member, monkeypatch):
+        """Codex on PR #108: the renewal's invoice.paid never came; the references must not go
+        before that year is recorded, or nothing could repair it."""
+        from datetime import datetime, timezone
+
+        from aeronautics_members.db_models import MembershipPeriod
+        from aeronautics_members.services import periods
+        from aeronautics_members.services.periods import coverage_end
+
+        year = date.today().year
+        periods.grant_period(member, date(year, 1, 1), YEAR_END, MembershipPeriod.REASON_PAID,
+                             stripe_invoice_id="in_this_year", stripe_subscription_id="sub_gone")
+        member.payment_status, member.membership_ends_on = "paid", date(year + 1, 12, 31)
+        db.session.commit()
+        self._subscription(monkeypatch, "canceled")
+        monkeypatch.setattr(stripe.Customer, "retrieve", lambda cid, *a, **k: {"id": "cus_gone", "deleted": True})
+        start = int(datetime(year + 1, 1, 1, 6, tzinfo=timezone.utc).timestamp())
+        monkeypatch.setattr(stripe.Invoice, "list", lambda *a, **k: {"data": [{
+            "id": "in_next_year", "amount_paid": 1500, "status_transitions": {"paid_at": start},
+            "lines": {"data": [{"period": {"start": start, "end": start + 365 * 86400}}]},
+        }]})
+
+        billing.get_latest_stripe_subscription_for_member(member)
+
+        assert coverage_end(member) == date(year + 1, 12, 31)
+        assert member.stripe_customer_id is None
+
     def test_an_ended_subscription_of_a_customer_still_there(self, app, member, monkeypatch):
         self._subscription(monkeypatch, "canceled")
         monkeypatch.setattr(stripe.Customer, "retrieve", lambda cid, *a, **k: {"id": "cus_gone"})
