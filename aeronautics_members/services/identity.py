@@ -50,9 +50,28 @@ def rotate_password_reset_nonce(user):
     return user.password_reset_nonce
 
 
-def build_password_reset_token(user):
+def build_password_reset_token(user, sent_to=None):
+    """``sent_to``: the address the link goes to. Kept in the link, so finishing the reset knows
+    whether it proved the private address (finish_password_reset)."""
     nonce = user.password_reset_nonce or rotate_password_reset_nonce(user)
-    return generate_token("reset-password", user_id=user.id, nonce=nonce)
+    to_private = (sent_to or user.email or "").strip().lower() == (user.email or "").strip().lower()
+    return generate_token("reset-password", user_id=user.id, nonce=nonce, to="private" if to_private else "work")
+
+
+def finish_password_reset(user, token_data, password):
+    """Set the new password from a reset link. A link sent to the private address proves that
+    address: it counts as confirmed. Confirmed this way for the first time, a university address
+    confirmed before it must be confirmed again -- it may have been planted by whoever signed up
+    with somebody else's private address (and it is where resets went while the private address
+    was unconfirmed)."""
+    user.set_password(password)
+    if (token_data or {}).get("to", "private") != "private" or user.email_is_verified:
+        return
+    user.email_verified_at = get_now_utc()
+    member = getattr(user, "member", None)
+    if (member is not None and member.email_work_verified_at is not None
+            and not institute_is_account_address(member)):
+        member.email_work_verified_at = None
 
 
 def rotate_email_verification_nonce(user):
@@ -248,6 +267,22 @@ def _unconfirm_elsewhere(member):
         other.email_work_verified_at = None
 
 
+def is_others_confirmed_work_address(address, member=None):
+    """Whether ``address`` is another member's confirmed university address -- which signs in to
+    that member's account, so it cannot become somebody's private address or login."""
+    address = (address or "").strip().lower()
+    if not address:
+        return False
+    query = db.select(Member.id).where(
+        func.lower(Member.email_work) == address,
+        Member.email_work_verified_at.is_not(None),
+        Member.deleted_at.is_(None),
+    )
+    if member is not None and member.id is not None:
+        query = query.where(Member.id != member.id)
+    return db.session.execute(query.limit(1)).first() is not None
+
+
 def user_for_login_address(address):
     """The account an address signs in to, or None.
 
@@ -260,16 +295,18 @@ def user_for_login_address(address):
     address = (address or "").strip().lower()
     if not address:
         return None
+    # Exactly the address typed: the database's comparison also takes accented or full-width
+    # spellings for the same one, and each would get its own count of wrong passwords.
     user = db.session.execute(db.select(User).filter_by(email=address)).scalar_one_or_none()
-    if user is not None:
+    if user is not None and (user.email or "") == address:
         return user
-    holders = db.session.execute(
+    holders = [member for member in db.session.execute(
         db.select(Member).where(
             func.lower(Member.email_work) == address,
             Member.email_work_verified_at.is_not(None),
             Member.deleted_at.is_(None),
         )
-    ).scalars().all()
+    ).scalars().all() if (member.email_work or "").strip().lower() == address]
     if len(holders) != 1:
         return None
     return holders[0].user
@@ -335,7 +372,7 @@ def password_reset_address(user, requested_with=None):
 
 
 def send_password_reset_email(app, user, requested_with=None):
-    token = build_password_reset_token(user)
+    token = build_password_reset_token(user, sent_to=password_reset_address(user, requested_with))
     reset_url = build_public_url("auth.reset_password", token=token)
     return send_account_action_email(
         app,

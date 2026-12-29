@@ -4650,10 +4650,27 @@ def create_app(config_overrides=None):
             return api_error(405, "method_not_allowed", "Not possible with this method.")
         return e
 
+    def _told_admins_lately(endpoint):
+        """Whether the admins were told of a server error at this endpoint within the hour: the
+        same error a hundred times is one message, not a hundred (it is logged every time)."""
+        since = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=1)
+        recent = db.session.execute(
+            db.select(NotificationEvent.payload).where(
+                NotificationEvent.event_type == "internal_server_error",
+                NotificationEvent.queued_at >= since,
+            ).limit(200)
+        ).scalars().all()
+        return any((payload or {}).get("endpoint") == endpoint for payload in recent)
+
     @app.errorhandler(500)
     def internal_server_error(e):
         app.logger.error(f"Internal Server Error: {e}")
         db.session.rollback()
+        if _told_admins_lately(request.endpoint):
+            if is_api_request():
+                return api_error(500, "server_error", "Something went wrong on our side. Please try again later.")
+            return error_page(500, "Something went wrong",
+                              "Sorry, something went wrong on our side. We have been told and are looking into it.")
         queue_curated_admin_notification(
             ADMIN_ERROR_CHANNEL,
             "internal_server_error",

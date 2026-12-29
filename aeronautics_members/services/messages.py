@@ -25,8 +25,9 @@ Against spam, without a captcha service (the portal loads nothing from
 elsewhere): a hidden field people do not see and bots fill in, a form sent
 faster than a person types, and rate limits on the endpoint.
 """
-
 import re
+from urllib.parse import urlsplit
+
 from datetime import timedelta, timezone
 from email.utils import make_msgid
 
@@ -115,9 +116,25 @@ def sender_of(user):
     return name, user.email
 
 
+_SECRET_LOOKING = re.compile(r"^[A-Za-z0-9_\-.~%=]{20,}$")
+
+
+def page_without_secrets(page):
+    """The page somebody wrote from, without what may be a secret in its address: the query, and
+    any long token-like part of the path -- a password-reset or confirmation link's token, which
+    would otherwise sit readable on Admin > Messages while it still works."""
+    page = (page or "").strip()
+    if not page:
+        return None
+    parts = urlsplit(page)
+    path = "/".join("…" if _SECRET_LOOKING.match(part) else part for part in (parts.path or "").split("/"))
+    origin = f"{parts.scheme}://{parts.netloc}" if parts.scheme and parts.netloc else ""
+    return (origin + path)[:200] or None
+
+
 def _context_of(user, page):
     """What helps answering: who this is, and where they were."""
-    context = {"page": (page or "")[:200] or None}
+    context = {"page": page_without_secrets(page)}
     if user is None:
         return context
     member = user.member

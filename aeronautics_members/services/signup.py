@@ -30,7 +30,11 @@ from .clock import get_now_utc
 from .forum import generate_unique_forum_username, sync_member_forum_state
 from .members import apply_member_profile
 from .membership import checkout_closed_until, sync_member_active_state
-from .identity import send_email_verification_email, send_work_email_verification_email
+from .identity import (
+    is_others_confirmed_work_address,
+    send_email_verification_email,
+    send_work_email_verification_email,
+)
 from .settings import get_settings_map
 from .workflows import send_member_welcome_email
 
@@ -202,7 +206,8 @@ def sign_up(values, password, payment_method):
             return user, existing_member, True
         raise SignupConflict("An account with this email address already exists. Please sign in to manage or "
                              "resume your membership.", code="account_exists")
-    if existing_user is not None:
+    if existing_user is not None or is_others_confirmed_work_address(address):
+        # A member's confirmed university address signs in to their account: it is taken too.
         raise SignupConflict("An account with this email address already exists. Please sign in instead.",
                              code="account_exists")
 
@@ -256,7 +261,7 @@ def become_member(user, values, payment_method):
         return None
     address = (user.email or "").strip().lower()
     taken = db.session.execute(db.select(Member).filter_by(email_private=address)).scalar_one_or_none()
-    if taken is not None:
+    if taken is not None or is_others_confirmed_work_address(address):
         raise ConflictError("A membership profile with this email address already exists. Please contact us so "
                             "we can sort it out.", code="profile_exists")
     member = Member(created_at=get_now_utc(), payment_status="pending_checkout", is_active=False,

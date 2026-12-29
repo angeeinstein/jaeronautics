@@ -511,6 +511,13 @@ What the maintainer did not want, and why -- a record, not a ban. Any of it
 may be suggested again, saying what has changed since. Only what the
 maintainer explicitly says must never change is marked so.
 
+- **Pairing a device only by the code it shows** (2026-12-29, from the
+  security audit of November): today an admin may pair a waiting device with
+  one click from the list under *Waiting to be paired*, and anybody can add
+  an entry there. Not changed: devices are paired rarely and with someone
+  watching, and the worst case is a device paired to somebody else -- it
+  gets no money ("I don't think that's a very realistic threat scenario").
+
 - **A warning on the *Access* page when there is only one super admin, or
   more than four** (2026-11-19, from how Microsoft and Google advise it).
   The maintainer is the only one for now and means to add more later, and

@@ -147,8 +147,10 @@ class Api:
         blueprint.register_error_handler(ServiceError, _service_error)
 
     def endpoint(self, method, rule, *, response=None, body=None, query=None, public=False, permissions=(),
-                 status=200, tag="General", uploads=None, produces=None):
-        """Declare an API endpoint; see the module's description."""
+                 status=200, tag="General", uploads=None, produces=None, max_body=None):
+        """Declare an API endpoint; see the module's description. ``max_body``: the most bytes its
+        request may carry, before anything is read -- smaller than the site's limit where nothing
+        bigger is expected (a device's report), and raised there when that changes."""
         method = method.upper()
 
         def decorator(view):
@@ -163,11 +165,17 @@ class Api:
                 if permissions and not all(current_user.can(p) for p in permissions):
                     return error(403, "forbidden", "You do not have permission to do this.")
                 arguments = dict(path_args)
+                if max_body is not None and (request.content_length or 0) > max_body:
+                    return error(413, "too_large", "The request is too large.")
                 try:
                     if query is not None:
                         arguments["query"] = query.model_validate(request.args.to_dict())
                     if body is not None:
-                        data = request.get_json(silent=True)
+                        try:
+                            data = request.get_json(silent=True)
+                        except (RecursionError, ValueError):
+                            # Nested too deep to read: an invalid request, not our fault.
+                            data = None
                         if data is None:
                             return error(400, "validation_error", "The request needs a JSON body.")
                         arguments["body"] = body.model_validate(data)

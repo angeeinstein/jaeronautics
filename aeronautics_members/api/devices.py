@@ -16,7 +16,7 @@ from flask_login import current_user
 from pydantic import Field
 
 from ..app import limiter, rate_limit_network
-from ..config import RATELIMIT_DEVICE, RATELIMIT_DEVICE_PAIR, RATELIMIT_DEVICE_PER_IP
+from ..config import DEVICE_MAX_BODY, RATELIMIT_DEVICE, RATELIMIT_DEVICE_PAIR, RATELIMIT_DEVICE_PER_IP
 from ..db_models import Team, db
 from ..permissions import Permission
 from ..security_utils import build_public_url
@@ -30,11 +30,13 @@ ASSOCIATION = "association"
 
 
 def device_rate_key():
-    """A device's own budget, by the key id in its Authorization header."""
+    """A device's own budget, by the key id in its Authorization header and the network it calls
+    from. The key id is read before the key is checked: on its own, anybody who knew it could
+    spend a device's budget from elsewhere and shut it out."""
     _scheme, _, key = (request.headers.get("Authorization") or "").partition(" ")
     parts = key.strip().split("_", 2)
     if len(parts) == 3 and parts[0] == devices_service.KEY_PREFIX and parts[1]:
-        return f"device:{parts[1][:16]}"
+        return f"device:{parts[1][:16]}:{rate_limit_network()}"
     return f"device-unknown:{rate_limit_network()}"
 
 
@@ -214,7 +216,7 @@ def device_card_link(link_id):
                       listed=False)
 
 
-@endpoint("POST", "/device/events", response=DeviceReportOut, body=DeviceReportIn, public=True, tag="Device")
+@endpoint("POST", "/device/events", response=DeviceReportOut, body=DeviceReportIn, public=True, max_body=DEVICE_MAX_BODY, tag="Device")
 @_limited
 def device_report(body):
     """Something the device reports, answered by its type. Bearer key."""
@@ -246,7 +248,7 @@ class DeviceCrashAnswerOut(Model):
     upload: bool
 
 
-@endpoint("POST", "/device/crash", response=DeviceCrashAnswerOut, body=DeviceCrashIn, public=True, status=201,
+@endpoint("POST", "/device/crash", response=DeviceCrashAnswerOut, body=DeviceCrashIn, public=True, max_body=DEVICE_MAX_BODY, status=201,
           tag="Device")
 @_limited
 def device_crash(body):
@@ -365,7 +367,7 @@ def device_firmware_file():
     return _as_device(answer)
 
 
-@endpoint("POST", "/device/firmware", response=DeviceFirmwareOut, body=DeviceFirmwareReportIn, public=True,
+@endpoint("POST", "/device/firmware", response=DeviceFirmwareOut, body=DeviceFirmwareReportIn, public=True, max_body=DEVICE_MAX_BODY,
           tag="Device")
 @_limited
 def device_firmware_report(body):
@@ -378,7 +380,7 @@ def device_firmware_report(body):
     return _as_device(answer)
 
 
-@endpoint("POST", "/device/manager", response=DeviceManagerOut, body=DeviceManagerIn, public=True, tag="Device")
+@endpoint("POST", "/device/manager", response=DeviceManagerOut, body=DeviceManagerIn, public=True, max_body=DEVICE_MAX_BODY, tag="Device")
 @_limited
 def device_manager(body):
     """Whether a card tapped on the device opens its settings there: its holder
@@ -432,7 +434,7 @@ def device_pair_start():
         poll_every=int(device_pairing.POLL_EVERY.total_seconds()))
 
 
-@endpoint("POST", "/device/pair/poll", response=DevicePairingPollOut, body=DevicePairingPollIn, public=True,
+@endpoint("POST", "/device/pair/poll", response=DevicePairingPollOut, body=DevicePairingPollIn, public=True, max_body=DEVICE_MAX_BODY,
           tag="Device")
 @_limited
 def device_pair_poll(body):

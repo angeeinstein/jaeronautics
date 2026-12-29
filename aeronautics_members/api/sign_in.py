@@ -35,6 +35,7 @@ from ..services import PermissionError_, ValidationError
 from ..services.forum import log_out_forum_session_if_possible
 from ..services.identity import (
     TOKEN_MAX_AGE_PASSWORD_RESET,
+    finish_password_reset,
     read_token,
     rotate_password_reset_nonce,
     send_password_reset_email,
@@ -138,7 +139,8 @@ def password_reset_ask(body):
                         "Not in your inbox? Please check your spam folder.")
 
 
-def _reset_user(token):
+def _reset_link(token):
+    """``(user, the link's data)``, or ValidationError."""
     try:
         data = read_token(token, "reset-password", TOKEN_MAX_AGE_PASSWORD_RESET)
         user = db.session.get(User, int(data.get("user_id")))
@@ -147,7 +149,11 @@ def _reset_user(token):
     nonce = (data or {}).get("nonce")
     if user is None or not nonce or nonce != user.password_reset_nonce:
         raise ValidationError("This link is invalid or has expired. Please ask for a new one.", code="link_invalid")
-    return user
+    return user, data
+
+
+def _reset_user(token):
+    return _reset_link(token)[0]
 
 
 class LinkOut(Model):
@@ -169,9 +175,9 @@ class ResetIn(Model):
 @limiter.limit(RATELIMIT_PASSWORD_CHANGE, key_func=rate_limit_network_and_path)
 def password_reset(token, body):
     """Choose the new password. The link works once."""
-    user = _reset_user(token)
+    user, data = _reset_link(token)
     if len(body.password) < 8:
         raise ValidationError("Please check the form.", details={"fields": {"password": "At least 8 characters, please."}})
-    user.set_password(body.password)
+    finish_password_reset(user, data, body.password)
     db.session.commit()
     return SaidOut(text="Your password has been changed. You can sign in now.")
