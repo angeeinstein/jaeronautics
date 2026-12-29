@@ -367,6 +367,10 @@ def resume_payment_url(member):
         session, _cycle = create_checkout_session_for_member(member)
         db.session.commit()
         return session.url
+    except ExternalServiceError:
+        # Its own words, such as paying not starting on 30 and 31 December.
+        db.session.rollback()
+        raise
     except stripe.StripeError as exc:
         db.session.rollback()
         current_app.logger.error("Could not resume Checkout for member_id=%s: %s", member.id, exc)

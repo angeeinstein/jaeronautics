@@ -20,14 +20,16 @@ from ..db_models import Member, User, db
 from . import ConflictError, ExternalServiceError
 from .audit import log_audit_event, snapshot_member_for_audit, snapshot_user_for_audit
 from .billing import (
+    CHECKOUT_CLOSED,
     can_resume_payment,
+    checkout_closed_message,
     create_checkout_session_for_member,
     create_invoice_membership_for_member,
 )
 from .clock import get_now_utc
 from .forum import generate_unique_forum_username, sync_member_forum_state
 from .members import apply_member_profile
-from .membership import sync_member_active_state
+from .membership import checkout_closed_until, sync_member_active_state
 from .identity import send_email_verification_email, send_work_email_verification_email
 from .settings import get_settings_map
 from .workflows import send_member_welcome_email
@@ -119,6 +121,12 @@ def begin_membership(member, payment_method, *, what, sent=None):
         db.session.commit()
         return session.url
 
+    except ExternalServiceError as exc:
+        db.session.rollback()
+        if exc.code != CHECKOUT_CLOSED:
+            raise
+        # 30 and 31 December: the membership is saved; only paying waits.
+        raise ExternalServiceError(_closed_message(exc, _LATER[what]), code=CHECKOUT_CLOSED) from None
     except stripe.StripeError as exc:
         db.session.rollback()
         error_body = getattr(exc, "json_body", {}) or {}
@@ -138,6 +146,21 @@ def begin_membership(member, payment_method, *, what, sent=None):
             payment_method, member.id,
         )
     raise ExternalServiceError(_NOT_STARTED[what], code="payment_not_started")
+
+
+#: What to do once paying works again, by the door the membership came through.
+_LATER = {
+    "account": "Your account is saved: then finish joining with Resume payment on your account page.",
+    "profile": "Your membership is saved: then finish joining with Resume payment on your account page.",
+    "rejoin": "Then start your membership again with Rejoin on your account page.",
+}
+
+
+def _closed_message(exc, then):
+    """The refusal of the closed days, with what to do then; the first wording when the year
+    turned in between (raised at 23:59:59, asked again after midnight)."""
+    reopens = checkout_closed_until()
+    return checkout_closed_message(reopens, then) if reopens else exc.message
 
 
 # --- Signing up ----------------------------------------------------------------------------
@@ -213,6 +236,11 @@ def continue_signup(member):
         checkout, _cycle = create_checkout_session_for_member(member)
         db.session.commit()
         return checkout.url
+    except ExternalServiceError as exc:
+        db.session.rollback()
+        if exc.code != CHECKOUT_CLOSED:
+            raise
+        raise ExternalServiceError(_closed_message(exc, _LATER["account"]), code=CHECKOUT_CLOSED) from None
     except stripe.StripeError as exc:
         db.session.rollback()
         current_app.logger.error("Could not continue an unfinished signup to Checkout for member_id=%s: %s",

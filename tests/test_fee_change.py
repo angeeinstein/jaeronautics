@@ -21,10 +21,14 @@ from test_emails import FakeSMTP, _user_status_event, outbox as outbox_fixture  
 from test_team_payments import _approved, _charging, fake_stripe as team_fake_stripe  # noqa: F401
 from test_teams_flow import _led, _login, switched_on  # noqa: F401
 
-RENEWAL = date(2027, 1, 1)
-#: When the email about a new fee for that renewal is due, and a moment after.
-#: Midnight on 1 January in Vienna is 23:00 UTC the day before.
-NOTICE_DUE = datetime(2026, 12, 17, 23, 0, tzinfo=timezone.utc)
+#: A renewal always more than a year away, so the email about a new fee is still to come
+#: whenever the tests run. A fixed 01.01.2027 made the notice due at once from 17.12.2026 on,
+#: and the tests that wait for it failed.
+RENEWAL = date(date.today().year + 2, 1, 1)
+#: When the email about a new fee for that renewal is due: 14 days before
+#: midnight on 1 January in Vienna (23:00 UTC the day before).
+NOTICE_DUE = datetime.fromtimestamp(start_of_day_unix(RENEWAL), timezone.utc) - timedelta(days=14)
+RENEWAL_SHOWN = RENEWAL.strftime("%d.%m.%Y")
 
 
 def _price(price_id, amount, months=12, product="prod_membership", active=True):
@@ -133,7 +137,7 @@ class TestMovingOneSubscription:
         assert (result["old_price"]["unit_amount"], result["new_price"]["unit_amount"]) == (1500, 2000)
 
     def test_a_trial_is_charged_the_new_fee_when_it_ends(self, app, stripe_fake):
-        trial_end = start_of_day_unix(date(2027, 4, 1))
+        trial_end = start_of_day_unix(date(RENEWAL.year, 4, 1))
         stripe_fake.subscription("sub_1", "price_15", status="trialing", trial_end=trial_end)
 
         assert payments.move_to_price_at_renewal("sub_1", "price_20")["renews_at"] == trial_end
@@ -196,7 +200,7 @@ class TestANewMembershipFee:
         [email] = _emails("membership_fee_changed")
         assert email.recipient_email == member.user.email
         assert (email.payload["old_fee"], email.payload["new_fee"], email.payload["from_date"]) == (
-            "€15.00 per year", "€20.00 per year", "01.01.2027")
+            "€15.00 per year", "€20.00 per year", RENEWAL_SHOWN)
 
     def test_changed_again_before_the_worker_ran(self, app, stripe_fake):
         _membership_price("price_15")

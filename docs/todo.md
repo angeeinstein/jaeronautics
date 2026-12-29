@@ -57,6 +57,45 @@ phone).
   is a draft in `legal/privacy-policy/de/2026-11-22.md` (the version in force
   and one paragraph): published once remote work is switched on on the live
   server -- perhaps with the membership terms, one email for both.
+- **New (2026-11-24): the membership terms are rewritten elsewhere.** The
+  maintainer drafts new statutes and rules of procedure with the board in a
+  separate chat; the membership terms are formulated there too, from
+  `docs/membership-terms-input.md`: a draft that says how the portal
+  actually works, checked against the code on 2026-11-24 (part A, German),
+  and what is a setting, what is fixed and what is open (part B). "Almost
+  all things here in the portal have been decided after some thoughts went
+  into this" -- the portal's behaviour is the input; only what the board
+  does not like comes back here as a change to the portal. The finished
+  text replaces `legal/membership-terms/de/2026-10-08.md` (its date is just
+  the old draft's). Decided with it:
+  - Stripe's fees on team fees: **the teams pay** (the setting stays as it
+    is); the terms leave it open as a setting, so switching it does not
+    contradict them.
+  - The fee is right: **EUR 15 a calendar year**. Higher fees for some
+    categories (alumni, staff) may come; that would be a portal change.
+  - **Decided and built (2026-12-28, `claude/renewal-grace`):** a declined
+    renewal payment gets the same 21 days' grace as one still on its way,
+    while Stripe retries ("building this grace period of 21 days makes sense
+    that we do this now"), so it is live before everybody renews on
+    1 January. It also settles the audit's M16 (team memberships ended the
+    night a renewal was declined). To check in Stripe's dashboard by the
+    maintainer (its API does not show them): retries on and how long; what
+    happens after the last; *Send emails when card payments fail* on --
+    the new statutes' § 8 (3) wants a reminder by email and at least 14
+    days.
+  - **Joining on 30 and 31 December** (audit M14): Stripe's Checkout
+    refuses a trial ending less than 48 hours away, and the membership's
+    ends on 1 January, so every payment page failed those two days with
+    Stripe's error. **Built for now (2026-12-28, same branch):** a signup,
+    a membership for a login and a rejoin go ahead; only the payment page
+    is not asked for, and the person reads why and what to do from
+    1 January -- *Resume payment* on the account page (*Rejoin* for a
+    rejoin). "We can still let the people sign up for the membership, but
+    only refuse the payment itself." Invoice payment is not affected (no
+    Checkout). Ruled out: paying the coming year at once -- a fixed amount
+    plus a subscription that starts a year later is confusing, and the
+    subscription would not show as active in 2027. **Still open:** a way
+    for the payment itself to work on those two days, if one is found.
 - **Added:** 2026-11-18
 - **Built** (`claude/legal-drafts-review`, merged as #83); what is left is
   publishing. The drafts were checked against the portal and are drafts in

@@ -35,6 +35,7 @@ from ..services.membership import (
     member_has_active_access,
     sync_member_active_state,
 )
+from ..services.periods import coverage_end
 from ..services.signup import invoice_payments_allowed
 from ..app import format_bytes_human, limiter
 from ..blueprints._email_cooldown import remember_sent, sent_just_now
@@ -246,9 +247,10 @@ def _membership(member, subscription):
 
     note = None
     if member.cancel_at_period_end or stopped_early:
+        paid_until = _paid_until(member)
         note = NoteOut(tone="warning", text=(
-            f"Your membership stays active until {_day(member.membership_ends_on)}, but it will not renew."
-            if member.membership_ends_on else "Your membership stays active, but it will not renew."))
+            f"Your membership stays active until {_day(paid_until)}, but it will not renew."
+            if paid_until else "Your membership stays active, but it will not renew."))
     elif needs_attention:
         note = NoteOut(tone="warning", text="Your last payment failed. Please update your payment method under "
                                             "Manage billing; Stripe will then try again.")
@@ -265,8 +267,11 @@ def _membership(member, subscription):
 
     return MembershipCardOut(
         status=member.payment_status or "", status_label=label, tone=tone, active=active,
-        starts_on=member.membership_starts_on, ends_on=member.membership_ends_on,
-        renews_on=None if member.cancel_at_period_end or stopped_early else member.renewal_due_on,
+        # "Paid until": what the ledger holds -- not a year Stripe is still trying to collect. And
+        # no renewal day while a payment has failed: Stripe is retrying it.
+        starts_on=member.membership_starts_on, ends_on=_paid_until(member),
+        renews_on=(None if member.cancel_at_period_end or stopped_early or member.payment_status == "failed"
+                   else member.renewal_due_on),
         auto_renew=not (member.cancel_at_period_end or stopped_early), activating=activating, note=note,
         may_manage_billing=bool(member.stripe_customer_id), may_resume_payment=may_resume, may_rejoin=may_rejoin,
         invoice_payments=invoice_payments_allowed(),
@@ -338,12 +343,18 @@ def _change_request(member):
     )
 
 
+def _paid_until(member):
+    """The end of what is paid for: the ledger's, where there is one. The cached end moves on as
+    soon as Stripe starts collecting a renewal, also one that is then declined."""
+    return coverage_end(member) or member.membership_ends_on
+
+
 def _deletion(member):
     """Leaving and deleting are two decisions, and in the wrong order deleting
     costs the rest of a year already paid for: said before the button."""
     if member.stripe_subscription_id and not member.cancel_at_period_end:
-        paid = (f" You have already paid until {_day(member.membership_ends_on)}."
-                if member.membership_ends_on else "")
+        paid_until = _paid_until(member)
+        paid = f" You have already paid until {_day(paid_until)}." if paid_until else ""
         return NoteOut(tone="warning", text=(
             f"You have an active membership.{paid} Deleting ends it now, without a refund. Cancel your "
             "membership instead to keep it until it runs out.")), bool(member.stripe_customer_id)
