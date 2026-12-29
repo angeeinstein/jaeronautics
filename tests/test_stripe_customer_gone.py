@@ -44,6 +44,33 @@ def test_manage_billing_says_so_and_forgets_it(client, member, monkeypatch):
     assert member.membership_ends_on == YEAR_END  # the paid year is not touched
 
 
+@pytest.mark.parametrize("subscription_still_readable", [True, False])
+def test_manage_billing_records_a_missed_cancellation(client, member, monkeypatch, subscription_still_readable):
+    """Codex on PR #108: the deletion's webhook never came, so the member still reads as paid;
+    after Manage billing nothing would renew, but the page went on saying it does."""
+    from aeronautics_members.services.membership import renewal_shown_on
+
+    member.payment_status = "paid"
+    db.session.commit()
+    monkeypatch.setattr(stripe.billing_portal.Session, "create", _no_such_customer)
+    if subscription_still_readable:
+        monkeypatch.setattr(stripe.Subscription, "retrieve", lambda sid, *a, **k: {
+            "id": "sub_gone", "customer": "cus_gone", "status": "canceled"})
+        monkeypatch.setattr(stripe.Customer, "retrieve", lambda cid, *a, **k: {"id": "cus_gone", "deleted": True})
+    else:
+        def missing(*_a, **_k):
+            raise stripe.InvalidRequestError("No such subscription", param="id", code="resource_missing")
+
+        monkeypatch.setattr(stripe.Subscription, "retrieve", missing)
+        monkeypatch.setattr(stripe.Subscription, "list", _no_such_customer)
+
+    send(signed_in(client, member.user), "POST", "/api/v1/account/billing")
+
+    member = db.session.get(Member, member.id)
+    assert member.payment_status == "canceled" and member.stripe_customer_id is None
+    assert member.membership_ends_on == YEAR_END and renewal_shown_on(member) is None
+
+
 def test_other_stripe_errors_still_say_try_again(client, member, monkeypatch):
     def down(*_a, **_k):
         raise stripe.APIConnectionError("down")

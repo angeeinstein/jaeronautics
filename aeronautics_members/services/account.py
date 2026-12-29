@@ -35,6 +35,7 @@ from .billing import (
     create_checkout_session_for_member,
     find_live_stripe_subscription,
     forget_deleted_stripe_customer,
+    get_latest_stripe_subscription_for_member,
     sync_member_subscription_state_from_subscription,
 )
 from .clock import get_now_utc
@@ -360,6 +361,12 @@ def billing_url(member):
             # Deleted in Stripe: nothing to manage there any more. Say so, once.
             before = snapshot_member_for_audit(member)
             customer_id = member.stripe_customer_id
+            try:
+                # What Stripe still has of the ended subscription, recorded first (this also
+                # drops the references when the customer is gone).
+                get_latest_stripe_subscription_for_member(member)
+            except stripe.StripeError:
+                pass
             forget_deleted_stripe_customer(member)
             log_audit_event(
                 category="membership", event_type="stripe_customer_gone",

@@ -327,6 +327,10 @@ def forget_deleted_stripe_customer(member):
     member.stripe_customer_id = None
     member.stripe_subscription_id = None
     member.cancel_at_period_end = False
+    # Deleting a customer ends its subscriptions, so nothing renews -- also when the webhook
+    # saying so never came. "Subscription ended" keeps the paid period running.
+    if member.payment_status in {"paid", "free_period", "processing", "cancel_scheduled"}:
+        member.payment_status = "canceled"
     return True
 
 
@@ -383,12 +387,7 @@ def get_latest_stripe_subscription_for_member(member):
     except stripe.StripeError as exc:
         if getattr(exc, "code", None) != "resource_missing":
             raise
-        current_app.logger.warning(
-            "Stripe customer %s for member_id=%s no longer exists; clearing the stale reference.",
-            member.stripe_customer_id,
-            member.id,
-        )
-        member.stripe_customer_id = None
+        forget_deleted_stripe_customer(member)  # gone, and its subscriptions with it
         return None
     subscriptions = subscription_list.get("data", []) if hasattr(subscription_list, "get") else []
     # Newest first. A team fee on the same customer is not the membership.
