@@ -328,8 +328,12 @@ def forget_deleted_stripe_customer(member):
     member.stripe_subscription_id = None
     member.cancel_at_period_end = False
     # Deleting a customer ends its subscriptions, so nothing renews -- also when the webhook
-    # saying so never came. "Subscription ended" keeps the paid period running.
-    if member.payment_status in {"paid", "free_period", "processing", "cancel_scheduled"}:
+    # saying so never came. "Subscription ended" keeps the paid period running; it is a member
+    # status, so only where a recorded period stands behind it. A first payment still
+    # collecting keeps its own status: nothing was paid.
+    recorded = any(p.revoked_at is None for p in (member.membership_periods or []))
+    if member.payment_status in {"paid", "cancel_scheduled"} or (
+            recorded and member.payment_status in {"free_period", "processing"}):
         member.payment_status = "canceled"
     return True
 

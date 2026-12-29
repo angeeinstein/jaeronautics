@@ -71,6 +71,24 @@ def test_manage_billing_records_a_missed_cancellation(client, member, monkeypatc
     assert member.membership_ends_on == YEAR_END and renewal_shown_on(member) is None
 
 
+def test_a_first_payment_still_collecting_is_not_made_a_member(app, monkeypatch):
+    """Codex on PR #108: a first SEPA debit still processing when the customer is deleted --
+    nothing was paid, so it must not become "Subscription ended", which counts as a member."""
+    from aeronautics_members.services.membership import member_has_active_access
+
+    member = make_member(email="sepa-first@example.com", payment_status="processing", is_active=False,
+                         stripe_customer_id="cus_gone", stripe_subscription_id="sub_gone",
+                         membership_ends_on=YEAR_END)
+    monkeypatch.setattr(stripe.Subscription, "retrieve", lambda sid, *a, **k: {
+        "id": "sub_gone", "customer": "cus_gone", "status": "canceled"})
+    monkeypatch.setattr(stripe.Customer, "retrieve", lambda cid, *a, **k: {"id": "cus_gone", "deleted": True})
+
+    billing.get_latest_stripe_subscription_for_member(member)
+
+    assert member.payment_status != "canceled" and member.stripe_customer_id is None
+    assert member_has_active_access(member) is False
+
+
 def test_other_stripe_errors_still_say_try_again(client, member, monkeypatch):
     def down(*_a, **_k):
         raise stripe.APIConnectionError("down")
