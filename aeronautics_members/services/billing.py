@@ -48,6 +48,7 @@ from .membership import (
     invoice_coverage_year,
     member_has_active_access,
     renewal_attempted,
+    renewal_in_flight,
     renewal_given_up,
     set_member_membership_window,
     sync_member_active_state,
@@ -526,9 +527,27 @@ CHECKOUT_CLOSED = "checkout_closed"
 
 def checkout_closed_message(reopens, then):
     """Why paying cannot start now, and ``then`` -- what to do on ``reopens``."""
-    return (f"Payments cannot be started on 30 and 31 December: our payment provider cannot begin a "
-            f"membership in the last two days of the year. From {format_membership_date_display(reopens)}, "
+    return (f"Payments cannot be started in the last days of the year: our payment provider cannot "
+            f"begin a membership that close to 1 January. From {format_membership_date_display(reopens)}, "
             f"it works again. {then}")
+
+
+#: What Stripe calls a subscription it is still collecting.
+STILL_COLLECTING_STATUSES = {"active", "past_due", "trialing"}
+
+
+def live_subscription_for_grace(subscription_id):
+    """The subscription as Stripe has it now, or None when it cannot be asked. Webhooks can come
+    late and out of order -- a failure retried after the cancellation -- so the renewal grace is
+    started from what Stripe says now, not from the event."""
+    if not subscription_id:
+        return None
+    apply_runtime_stripe_config()
+    try:
+        return stripe.Subscription.retrieve(subscription_id)
+    except stripe.StripeError as exc:
+        current_app.logger.warning("Could not read subscription %s for the renewal grace: %s", subscription_id, exc)
+        return None
 
 
 def create_checkout_session_for_member(member):
@@ -779,6 +798,11 @@ def sync_member_subscription_state_from_subscription(member, subscription):
     if subscription_status == "past_due" and subscription_collects_payment_automatically(subscription):
         past_due_start, _end = subscription_period_bounds(subscription)
         if past_due_start and renewal_attempted(member, to_membership_date(past_due_start).year):
+            changed = True
+        # Past due is a payment that failed, whether or not its invoice event came: "paid"
+        # would keep the member active once the grace runs out.
+        if member.payment_status in {"paid", "processing"} and renewal_in_flight(member):
+            member.payment_status = "failed"
             changed = True
 
     # Safety net for a missed renewal webhook: an active (charged) subscription's

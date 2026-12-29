@@ -40,6 +40,17 @@ def today(monkeypatch):
     return current
 
 
+@pytest.fixture(autouse=True)
+def stripe_unreachable(monkeypatch):
+    """Stripe is not asked for real: by default it cannot be reached (_stripe_has_it answers)."""
+    import stripe
+
+    def unreachable(*_a, **_k):
+        raise stripe.APIConnectionError("not in tests")
+
+    monkeypatch.setattr("stripe.Subscription.retrieve", unreachable)
+
+
 @pytest.fixture
 def welcomes(monkeypatch):
     sent = []
@@ -408,3 +419,154 @@ class TestTheWelcomeIsForJoining:
         })
 
         assert welcomes == [member.id]
+
+
+# --- Found by the second round of reviews on PR #107 -------------------------------------------
+
+def _stripe_has_it(monkeypatch, status, reason=None):
+    """What Stripe answers now, when the portal asks for the subscription."""
+    live = {
+        "id": "sub_s", "customer": "cus_s", "status": status, "cancel_at_period_end": False,
+        "collection_method": "charge_automatically",
+        "current_period_start": _ts(NEW_YEAR), "current_period_end": _ts(date(2028, 1, 1)),
+        "items": {"data": [{"current_period_start": _ts(NEW_YEAR), "current_period_end": _ts(date(2028, 1, 1))}]},
+        "cancellation_details": {"reason": reason}, "metadata": {"activation_mode": "paid_now"},
+    }
+    monkeypatch.setattr("stripe.Subscription.retrieve", lambda subscription_id, *a, **k: live)
+
+
+def _past_due(client, monkeypatch, event_id="evt_past_due"):
+    post_event(client, monkeypatch, {
+        "id": event_id, "type": "customer.subscription.updated", "created": _ts(NEW_YEAR),
+        "data": {"object": {
+            "id": "sub_s", "customer": "cus_s", "status": "past_due", "cancel_at_period_end": False,
+            "collection_method": "charge_automatically",
+            "current_period_start": _ts(NEW_YEAR), "current_period_end": _ts(date(2028, 1, 1)),
+            "items": {"data": [{"current_period_start": _ts(NEW_YEAR), "current_period_end": _ts(date(2028, 1, 1))}]},
+            "metadata": {"activation_mode": "paid_now"},
+        }},
+    })
+
+
+def _renewal_failed(client, monkeypatch, event_id="evt_failed", next_attempt=True):
+    post_event(client, monkeypatch, {
+        "id": event_id, "type": "invoice.payment_failed", "created": _ts(NEW_YEAR),
+        "data": {"object": {
+            "id": "in_2027", "customer": "cus_s", "subscription": "sub_s",
+            "billing_reason": "subscription_cycle",
+            "next_payment_attempt": _ts(date(2027, 1, 4)) if next_attempt else None,
+            "lines": {"data": [{"period": {"start": _ts(NEW_YEAR), "end": _ts(date(2028, 1, 1))}}]},
+        }},
+    })
+
+
+class TestOnlyARealRenewal:
+    def test_not_for_a_rejoin_whose_first_payment_fails(self, app, today):
+        """Ended on 31 December, rejoined on 5 January with a new subscription that the card
+        then declines: the year before was paid by the old one."""
+        member = _renewing_member(stripe_subscription_id="sub_rejoin", payment_status="failed",
+                                  is_active=False, membership_ends_on=date(2027, 12, 31))
+        today["day"] = date(2027, 1, 5)
+        assert _access(member) is False
+
+    def test_not_for_the_first_charge_after_the_free_months(self, app, today):
+        """Joined in October for free; the first real payment, on 1 January, is declined."""
+        member = make_member(email="october@example.com", payment_status="failed", is_active=True,
+                             stripe_customer_id="cus_o", stripe_subscription_id="sub_o",
+                             membership_starts_on=date(2026, 10, 15), membership_ends_on=date(2027, 12, 31))
+        periods.grant_period(member, date(2026, 10, 15), YEAR_END, MembershipPeriod.REASON_FREE_PERIOD,
+                             stripe_subscription_id="sub_o")
+        db.session.commit()
+        today["day"] = date(2027, 1, 5)
+        assert _access(member) is False
+
+        member.payment_status = "processing"  # a debit still clearing is not refused
+        assert _access(member) is True
+
+
+class TestLateAndOutOfOrder:
+    def test_an_earlier_failure_redelivered_after_the_cancellation(self, app, client, monkeypatch, today, welcomes):
+        member = _renewing_member()
+        today["day"] = date(2027, 1, 10)
+        _stripe_gave_up(client, monkeypatch, date(2027, 1, 10))
+        _stripe_has_it(monkeypatch, "canceled", "payment_failed")
+
+        _renewal_failed(client, monkeypatch, event_id="evt_old_failure")
+
+        assert db.session.get(Member, member.id).membership_ends_on == YEAR_END
+        assert _access(member) is False
+
+    def test_a_past_due_update_arriving_after_the_cancellation(self, app, client, monkeypatch, today, welcomes):
+        member = _renewing_member()
+        today["day"] = date(2027, 1, 10)
+        _stripe_gave_up(client, monkeypatch, date(2027, 1, 10))
+        _stripe_has_it(monkeypatch, "canceled", "payment_failed")
+
+        _past_due(client, monkeypatch, event_id="evt_late_past_due")
+
+        assert db.session.get(Member, member.id).membership_ends_on == YEAR_END
+        assert _access(member) is False
+
+
+class TestWhenTheGraceRunsOut:
+    def test_without_stripe_saying_anything_final(self, app, client, monkeypatch, today, welcomes):
+        """Only past_due ever came; Stripe retries longer than 21 days, or leaves it past due."""
+        from aeronautics_members.services.membership import sync_member_active_state
+
+        member = _renewing_member()
+        today["day"] = NEW_YEAR
+        _stripe_has_it(monkeypatch, "past_due")
+        _past_due(client, monkeypatch)
+        member = db.session.get(Member, member.id)
+        assert member.payment_status == "failed" and _access(member) is True
+
+        today["day"] = YEAR_END + timedelta(days=RENEWAL_GRACE_DAYS + 1)
+        assert sync_member_active_state(member) is True
+
+        assert member.is_active is False and _access(member) is False
+        assert member.membership_ends_on == YEAR_END and member.renewal_due_on == NEW_YEAR
+
+    def test_the_dates_go_back_when_stripe_gives_up(self, app, client, monkeypatch, today, welcomes):
+        member = _renewing_member()
+        member.membership_starts_on, member.renewal_due_on = NEW_YEAR, date(2028, 1, 1)
+        member.membership_ends_on = date(2027, 12, 31)
+        db.session.commit()
+        today["day"] = date(2027, 1, 20)
+
+        _stripe_gave_up(client, monkeypatch, date(2027, 1, 20))
+
+        member = db.session.get(Member, member.id)
+        assert (member.membership_starts_on, member.membership_ends_on, member.renewal_due_on) == (
+            date(2026, 3, 1), YEAR_END, NEW_YEAR)
+
+    def test_the_account_page_says_what_is_paid_for(self, app, today):
+        from aeronautics_members.api.account import _deletion
+
+        member = _renewing_member(payment_status="failed", membership_ends_on=date(2027, 12, 31))
+        today["day"] = date(2027, 1, 5)
+        note, _ = _deletion(member)
+        assert "paid until 31.12.2026" in note.text
+
+    def test_the_card_shows_what_is_paid_and_no_renewal_day(self, app, today):
+        from aeronautics_members.api.account import _membership
+
+        member = _renewing_member(payment_status="failed", membership_ends_on=date(2027, 12, 31))
+        today["day"] = date(2027, 1, 5)
+        card = _membership(member, None)
+        assert card.ends_on == YEAR_END and card.renews_on is None
+
+    def test_cancelled_outright_during_the_grace(self, app, client, monkeypatch, today, welcomes):
+        """Cancelled by the member or an admin, not by Stripe's retries: the year is not coming."""
+        member = _renewing_member(payment_status="failed", membership_ends_on=date(2027, 12, 31))
+        today["day"] = date(2027, 1, 8)
+        post_event(client, monkeypatch, {
+            "id": "evt_cancelled", "type": "customer.subscription.deleted", "created": _ts(date(2027, 1, 8)),
+            "data": {"object": {
+                "id": "sub_s", "customer": "cus_s", "status": "canceled", "cancel_at_period_end": False,
+                "cancellation_details": {"reason": "cancellation_requested"},
+                "metadata": {"activation_mode": "paid_now"},
+            }},
+        })
+        member = db.session.get(Member, member.id)
+        assert member.membership_ends_on == YEAR_END
+        assert member.is_active is False and _access(member) is False

@@ -69,7 +69,7 @@ class TestJoiningThen:
         assert member.payment_status == "pending_checkout" and not member.stripe_customer_id
         assert can_resume_payment(member)
         message = said(client)
-        assert "30 and 31 December" in message and "01.01.2027" in message
+        assert "last days of the year" in message and "01.01.2027" in message
         assert "Resume payment" in message
 
     def test_resume_payment_then_says_when_instead_of_failing(self, app, client, monkeypatch, quiet):
@@ -103,3 +103,13 @@ class TestJoiningThen:
 
         error = response.get_json()["error"]
         assert error["code"] == "checkout_closed" and "Rejoin" in error["message"]
+
+
+def test_the_year_turning_while_it_is_refused(app, monkeypatch):
+    """Refused at 23:59:59, the message made after midnight: the first wording, not a crash."""
+    from aeronautics_members.services import ExternalServiceError
+
+    monkeypatch.setattr(signup_service, "checkout_closed_until", lambda: None)
+    message = signup_service._closed_message(ExternalServiceError("Closed until 01.01.2027.", code="checkout_closed"),
+                                             "Then resume.")
+    assert message == "Closed until 01.01.2027."

@@ -15,9 +15,11 @@ from ..config import (
     STRIPE_WEBHOOK_SECRET,
 )
 from ..services.billing import (
+    STILL_COLLECTING_STATUSES,
     apply_runtime_stripe_config,
     backfill_member_coverage_from_subscription,
     backfill_member_stripe_references,
+    live_subscription_for_grace,
     cancel_member_subscription,
     get_member_by_stripe_or_email,
     is_earlier_subscription,
@@ -570,6 +572,10 @@ def process_stripe_event(event):
         if member and _earlier_subscription(member, subscription_id, event_type, subscription.get("created")):
             return "An earlier subscription of this member", 200
         if member:
+            if subscription.get("status") == "past_due":
+                # Starts the renewal grace: from Stripe's subscription as it is now, since a late
+                # past_due can arrive after the cancellation (live_subscription_for_grace).
+                subscription = live_subscription_for_grace(subscription_id) or subscription
             sync_member_subscription_state_from_subscription(member, subscription)
             enqueue_forum_sync(member, reason="Subscription updated.")
             db.session.commit()
@@ -615,10 +621,14 @@ def process_stripe_event(event):
             # straight to past_due and never said "active" for the new year. Only while
             # Stripe will try again: the last failure carries no next attempt, and arriving
             # after the cancellation it must not start the grace again.
+            # And only while Stripe still collects it now: an earlier failure redelivered after
+            # the cancellation still names a next attempt.
             if (event_type == "invoice.payment_failed"
                     and data_object.get("billing_reason") == "subscription_cycle"
                     and data_object.get("next_payment_attempt")):
-                renewal_attempted(member, invoice_coverage_year(data_object))
+                live = live_subscription_for_grace(subscription_id)
+                if live is None or live.get("status") in STILL_COLLECTING_STATUSES:
+                    renewal_attempted(member, invoice_coverage_year(data_object))
             # Decided afresh rather than kept: a first payment that failed must
             # not carry forward an is_active nothing ever paid for. A member
             # with a paid year still running keeps it -- the ledger says so.
@@ -667,6 +677,9 @@ def process_stripe_event(event):
                 # looking at the account, need to read -- not a plain "canceled".
                 if member.payment_status != "dispute_lost":
                     member.payment_status = "canceled"
+                # Cancelled outright while a renewal was being collected: that year is not
+                # coming either. (A no-op for a year the ledger holds.)
+                renewal_given_up(member)
                 member.is_active = member_has_active_access(member, event_date)
                 current_app.logger.info(
                     "Subscription canceled for Stripe Customer ID: %s. Coverage remains valid until the covered year ends.",

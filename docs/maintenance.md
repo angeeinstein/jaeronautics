@@ -373,7 +373,18 @@ to the last recorded year and the membership ends with the next event; the
 21 days are the limit either way. Then the night's run ends the teams.
 
 It never follows a revoked year, so a lost chargeback still ends access, and a
-first payment that fails gets none: there is no year before it.
+first payment that fails gets none: there is no year before it. Nor does a
+rejoin (a new subscription; the year before was paid by the old one) or the
+first charge after the free months from October, when it fails. A debit still
+clearing after the free months is not refused.
+
+Webhooks come late and out of order, so the grace is only started while Stripe,
+asked at that moment, still collects the subscription (when Stripe cannot be
+asked, it starts, and the night's check sets it right). Cancelled for any
+reason during the grace, the year being collected is dropped too. When the 21
+days run out without a final word from Stripe, the night's run ends it as if
+Stripe had given up. The account page's *Paid until* and the cancel and delete
+notes show what the ledger holds, not the year Stripe is still collecting.
 
 **In Stripe's dashboard** (not readable through its API, so not checked by the
 portal): retries for failed subscription payments on, and what happens after

@@ -251,7 +251,9 @@ def renewal_in_flight(member, on_date=None):
     after a revoked one -- a lost chargeback must still end access. Only for a
     subscription still running and not set to cancel, and only once Stripe has
     renewed it: that moves the cached end of the membership into the new year.
-    A first payment that fails has no recorded year before it, so it gets none.
+    A first payment that fails has no recorded year before it, so it gets none -- and neither
+    does a rejoin (a new subscription; the year before was paid by an earlier one) nor the first
+    charge after a free period, when it fails: neither has ever been paid by this subscription.
     """
     if member is None or getattr(member, "deleted_at", None) is not None:
         return False
@@ -269,6 +271,10 @@ def renewal_in_flight(member, on_date=None):
     latest = max(recorded, key=lambda p: (p.ends_on, p.id or 0))
     if latest.revoked_at is not None:
         return False
+    if latest.stripe_subscription_id and latest.stripe_subscription_id != member.stripe_subscription_id:
+        return False  # a new subscription after the old one ended: a rejoin, not a renewal
+    if member.payment_status == "failed" and latest.reason == "free_period":
+        return False  # the first real payment, after the free months, did not go through
     return latest.ends_on < today <= latest.ends_on + timedelta(days=RENEWAL_GRACE_DAYS)
 
 
@@ -322,14 +328,20 @@ def renewal_given_up(member):
     """
     if member is None:
         return False
-    kept = [p.ends_on for p in (member.membership_periods or []) if p.revoked_at is None]
+    kept = [p for p in (member.membership_periods or []) if p.revoked_at is None]
     if not kept:
         return False
-    last = max(kept)
-    if member.membership_ends_on is not None and member.membership_ends_on > last:
-        member.membership_ends_on = last
-        return True
-    return False
+    latest = max(kept, key=lambda p: (p.ends_on, p.id or 0))
+    last = latest.ends_on
+    if member.membership_ends_on is None or member.membership_ends_on <= last:
+        return False
+    member.membership_ends_on = last
+    # The renewal moved these on as well: "since 01.01.2027" beside an end in 2026 otherwise.
+    if member.membership_starts_on is not None and member.membership_starts_on > last:
+        member.membership_starts_on = latest.starts_on
+    if member.renewal_due_on is not None and member.renewal_due_on > last + timedelta(days=1):
+        member.renewal_due_on = last + timedelta(days=1)
+    return True
 
 
 def sync_member_active_state(member, on_date=None):
@@ -351,6 +363,13 @@ def sync_member_active_state(member, on_date=None):
 
     today = on_date or get_membership_today()
     changed = False
+
+    # A declined renewal whose grace ran out while Stripe still says nothing final (retrying
+    # longer than the grace, or set to leave it past due): it ends as if Stripe had given up.
+    if member.payment_status == "failed" and member.is_active and not member_has_active_access(member, today):
+        renewal_given_up(member)
+        member.is_active = False
+        return True
 
     if member.membership_ends_on and member.membership_ends_on < today and member.is_active:
         member.is_active = False
