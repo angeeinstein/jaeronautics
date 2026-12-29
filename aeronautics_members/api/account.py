@@ -33,6 +33,7 @@ from ..services.forum import generate_unique_forum_username
 from ..services.membership import (
     format_membership_date_display,
     member_has_active_access,
+    renewal_shown_on,
     sync_member_active_state,
 )
 from ..services.periods import coverage_end
@@ -270,8 +271,7 @@ def _membership(member, subscription):
         # "Paid until": what the ledger holds -- not a year Stripe is still trying to collect. And
         # no renewal day while a payment has failed: Stripe is retrying it.
         starts_on=member.membership_starts_on, ends_on=_paid_until(member),
-        renews_on=(None if member.cancel_at_period_end or stopped_early or member.payment_status == "failed"
-                   else member.renewal_due_on),
+        renews_on=renewal_shown_on(member),
         auto_renew=not (member.cancel_at_period_end or stopped_early), activating=activating, note=note,
         may_manage_billing=bool(member.stripe_customer_id), may_resume_payment=may_resume, may_rejoin=may_rejoin,
         invoice_payments=invoice_payments_allowed(),

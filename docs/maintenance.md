@@ -353,15 +353,16 @@ draws its own pages.
 Everybody renews on the same day, and the portal only records a year once its
 payment is confirmed. A card is charged within the hour; a SEPA debit is
 confirmed days later (usually about five business days). So that nobody paying
-by SEPA stops being a member meanwhile, access continues for up to
-`RENEWAL_GRACE_DAYS` (21) after the year ends, while:
+by SEPA stops being a member meanwhile, access continues while Stripe is still
+collecting the renewal -- at most `RENEWAL_GRACE_DAYS` (35) after the year ends
+-- while:
 
 - the Stripe subscription is still running and not set to cancel,
 - Stripe has already renewed it for the new year -- or tried to: a renewal
   declined at the first try, with the subscription `past_due`, counts too -- and
 - the status is `paid`, `processing` or `failed`.
 
-A declined card or a debit that bounced (`failed`) keeps the same 21 days while
+A declined card or a debit that bounced (`failed`) keeps it the same way while
 Stripe tries again (since 2026-12-28; before, it ended the membership at
 once, and the night's run then ended the person's paid teams too). The member
 is shown *Payment failed* with a pointer to Manage billing, where a new card
@@ -370,7 +371,10 @@ works records the new year, and nothing more happens. When Stripe gives up --
 it cancels the subscription, or marks it `unpaid` or `paused`, as set in its
 dashboard under Revenue recovery -- the cached end of the membership goes back
 to the last recorded year and the membership ends with the next event; the
-21 days are the limit either way. Then the night's run ends the teams.
+35 days are the limit either way. Then the night's run ends the teams. With
+Stripe's settings below that is about 21 days for a card and about four weeks
+for SEPA. (Until 2026-12-29 the limit was 21 days, which a SEPA retry's result
+would often have missed.)
 
 It never follows a revoked year, so a lost chargeback still ends access, and a
 first payment that fails gets none: there is no year before it. Nor does a
@@ -381,16 +385,59 @@ clearing after the free months is not refused.
 Webhooks come late and out of order, so the grace is only started while Stripe,
 asked at that moment, still collects the subscription (when Stripe cannot be
 asked, it starts, and the night's check sets it right). Cancelled for any
-reason during the grace, the year being collected is dropped too. When the 21
+reason during the grace, the year being collected is dropped too. When the 35
 days run out without a final word from Stripe, the night's run ends it as if
-Stripe had given up. The account page's *Paid until* and the cancel and delete
+Stripe had given up.
+
+A Stripe customer **deleted in Stripe** (by hand, or a clean-up) ends its
+subscriptions without the portal necessarily hearing of it. The portal only
+acts on a deletion Stripe confirms -- "No such customer" alone is also what a
+wrong key or the other mode answers, and then nothing changes. Confirmed, it
+records first what missed webhooks would have (a paid year, the ended
+subscription, the renewal year that is not coming), then drops the references
+and notes it in the audit log (`stripe_customer_gone`): paid time still running
+reads *Subscription ended*, anything else *Expired*, with *Rejoin* offered. The
+nightly sync looks for it only for memberships still expecting Stripe to
+collect; *Manage billing* finds it for anyone. The account page's *Paid until* and the cancel and delete
 notes show what the ledger holds, not the year Stripe is still collecting.
 
-**In Stripe's dashboard** (not readable through its API, so not checked by the
-portal): retries for failed subscription payments on, and what happens after
-the last one; *Send emails when card payments fail* on, so the member hears of
-it -- the portal sends no email of its own about a failed payment. The
-welcome email is only sent for somebody's first year, not when a renewal clears.
+The welcome email is only sent for somebody's first year, not when a renewal
+clears.
+
+### Stripe's settings for it (decided 2026-12-29)
+
+Set in Stripe's dashboard, not readable through its API, so not checked by the
+portal. The live account and the test sandbox are set the same. Why: the
+membership terms in force (§ 12) promise 21 days of grace for a failed renewal,
+and Stripe's settings decide how long it really is -- when Stripe cancels, the
+membership ends that day. The portal's own limit (35 days) is only behind it.
+
+- **Card retries** (*Settings > Billing > Subscriptions and emails > Manage
+  failed payments > Card payments*): Smart Retries **within 3 weeks**. It was
+  2 weeks, which would have ended memberships a week before the terms say.
+- **SEPA Direct Debit retries** (*Local payment methods*, same page): **on, one
+  retry, about a week after the bounce.** Not sooner: a debit bounces mostly
+  for lack of money, which two days later is usually still lacking ("if we try
+  again on the 3rd of January and they still don't have money on there, it's
+  kind of pointless"). One is enough -- whoever still wants to be a member
+  rejoins. A SEPA debit takes up to ten days to bounce, so: bounce known about
+  day 10, retry about day 17, its result about day 27, within the portal's 35
+  days. Stripe retries only when the account lacked funds (at most twice
+  within 30 days); each failed debit may cost a fee, and 2027 is the first year
+  with this, so look how many fail. Without retries Stripe cancels at once
+  after a bounce, which broke § 12.
+- **After the last retry**: *Cancel the subscription*.
+- **A payment waiting for 3D Secure**: cancelled after **3 weeks** (was 15
+  days), the same as the rest.
+- **Emails** (Stripe's, in **English** like the portal): failed card payments
+  and failed debits, expiring cards, the 3D Secure link with reminders, all
+  linking to a Stripe page where the payment method can be changed; receipts
+  for payments and refunds. The portal sends no email of its own about a
+  failed payment.
+- **Payouts: manual, on purpose.** Renewal money stays with Stripe until
+  somebody pays it out.
+- **Invoices** (unpaid ones stay *past due* 60 days): not used; set them to
+  cancel if paying by invoice is ever switched on.
 
 ## Joining on 30 and 31 December
 

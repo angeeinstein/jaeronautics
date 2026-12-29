@@ -570,3 +570,51 @@ class TestWhenTheGraceRunsOut:
         member = db.session.get(Member, member.id)
         assert member.membership_ends_on == YEAR_END
         assert member.is_active is False and _access(member) is False
+
+
+class TestTheRenewalDayShown:
+    """Seen on the test server (2026-12-29): an ended membership still said "Renews 01.01.2027"."""
+
+    @pytest.mark.parametrize("status, ends_on, shown", [
+        ("paid", YEAR_END, True),
+        ("free_period", YEAR_END, True),
+        ("canceled", YEAR_END, False),
+        ("failed", YEAR_END, False),
+        ("expired", date(2026, 12, 28), False),
+    ])
+    def test_only_when_it_will_renew(self, app, today, status, ends_on, shown):
+        from aeronautics_members.api.account import _membership
+
+        member = make_member(email=f"{status}@example.com", payment_status=status, is_active=status != "expired",
+                             membership_ends_on=ends_on, renewal_due_on=NEW_YEAR)
+        today["day"] = date(2026, 12, 29)
+        assert (_membership(member, None).renews_on == NEW_YEAR) is shown
+
+
+class TestASepaRetry:
+    """Decided 2026-12-29: one SEPA retry about a week after a bounce, which itself can take up
+    to ten days -- so its result comes about day 27, and must still count."""
+
+    def test_the_retrys_result_still_counts(self, app, client, monkeypatch, today, welcomes):
+        member = _renewing_member()
+        today["day"] = NEW_YEAR
+        _renewed_by_stripe(client, monkeypatch)
+        today["day"] = date(2027, 1, 11)              # the first debit bounced
+        _declined(client, monkeypatch, date(2027, 1, 11))
+        member = db.session.get(Member, member.id)
+        member.payment_status = "processing"           # the retry, a week later, on its way
+        db.session.commit()
+
+        today["day"] = date(2027, 1, 27)
+        assert _access(member) is True
+
+    def test_but_not_for_ever(self, app, client, monkeypatch, today, welcomes):
+        member = _renewing_member()
+        today["day"] = NEW_YEAR
+        _renewed_by_stripe(client, monkeypatch)
+        _declined(client, monkeypatch, date(2027, 1, 11))
+
+        today["day"] = YEAR_END + timedelta(days=35)
+        assert _access(member) is True
+        today["day"] = YEAR_END + timedelta(days=36)
+        assert _access(member) is False

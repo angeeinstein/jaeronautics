@@ -56,12 +56,20 @@ PAYMENT_STATUS_LABELS = {
 }
 
 # How long a renewal Stripe is still collecting keeps somebody a member past
-# the end of their year. A SEPA debit takes days to confirm -- usually about
-# five business days, sometimes longer -- and it starts on Jan 1, a holiday.
-# A declined card or a debit that bounced gets the same days while Stripe
-# tries again (decided 2026-12-28): an expired card on Jan 1 must not end the
+# the end of their year, at most. A SEPA debit takes days to confirm -- usually
+# about five business days, up to ten calendar days -- and it starts on Jan 1, a
+# holiday. A declined card or a debit that bounced keeps it while Stripe tries
+# again (decided 2026-12-28): an expired card on Jan 1 must not end the
 # membership, and with it the person's paid teams, that same night.
-RENEWAL_GRACE_DAYS = 21
+#
+# In practice Stripe ends it: when it gives up, it cancels the subscription and
+# the membership ends that day (renewal_given_up). Its settings (docs/
+# maintenance.md, "Stripe's settings for it") make that about 21 days for a card
+# (retries for 3 weeks) and about four weeks for SEPA (one retry a week after
+# the bounce, which takes up to ten days again). This is the limit behind it,
+# for a renewal Stripe never gives up on (decided 2026-12-29: 35 days, so the
+# SEPA retry's result still counts; it was 21).
+RENEWAL_GRACE_DAYS = 35
 
 # Statuses under which a renewal can be in flight: Stripe is collecting it, or
 # a payment failed and Stripe retries it. Nobody cancelled.
@@ -231,6 +239,24 @@ def member_has_active_access(member, on_date=None):
     if not member.membership_ends_on or member.membership_ends_on < today:
         return False
     return member.payment_status in ACTIVE_MEMBER_STATUSES or member.is_active
+
+
+#: A membership in one of these does not renew on its renewal day: Stripe's subscription is
+#: set to stop or has ended, the membership is over, or a payment is being retried.
+NOT_RENEWING_STATUSES = {"cancel_scheduled", "canceled", "failed", "expired", "dispute_lost"}
+
+
+def renewal_shown_on(member, on_date=None):
+    """The day the membership renews, as the account pages show it -- or None when it will not:
+    set to stop, ended or not started, or a payment being retried. The stored renewal day stays
+    as it was; it is only not said."""
+    if member is None or member.renewal_due_on is None or member.cancel_at_period_end:
+        return None
+    if member.payment_status in NOT_RENEWING_STATUSES:
+        return None
+    if not member_has_active_access(member, on_date):
+        return None
+    return member.renewal_due_on
 
 
 def renewal_in_flight(member, on_date=None):

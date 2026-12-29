@@ -110,12 +110,13 @@ können bis dahin kündigen.
 ### 13. Ausbleibende Verlängerungszahlung
 
 1. Ist die Zahlung der Verlängerung noch unterwegs (etwa eine SEPA-Lastschrift), bleibt die
-   Mitgliedschaft nach dem 31. Dezember bis zu **21 Tage** bestehen, bis die Zahlung bestätigt ist.
+   Mitgliedschaft nach dem 31. Dezember bestehen, bis die Zahlung bestätigt ist, längstens **35 Tage**.
 2. Scheitert die Zahlung (z. B. abgelehnte Karte, zurückgegebene Lastschrift), bleibt die
-   Mitgliedschaft ebenso bis zu **21 Tage** bestehen, solange Stripe die Zahlung erneut versucht; das
+   Mitgliedschaft ebenso bestehen, solange Stripe die Zahlung erneut versucht (bei Karten etwa
+   **21 Tage**, bei SEPA-Lastschrift ein weiterer Versuch etwa eine Woche später), längstens **35 Tage**; das
    Mitglied kann in dieser Zeit auf der Zahlungsseite von Stripe ein anderes Zahlungsmittel hinterlegen.
    Gelingt die Zahlung, läuft alles weiter.
-3. Gibt Stripe auf oder sind die 21 Tage vorbei, endet die Mitgliedschaft mit dem 31. Dezember; in der
+3. Gibt Stripe auf oder sind die 35 Tage vorbei, endet die Mitgliedschaft mit dem 31. Dezember; in der
    folgenden Nacht enden auch die Teammitgliedschaften (siehe 25.4). Ein erneuter Beitritt ist jederzeit
    möglich (Abschnitt 15).
 
@@ -357,8 +358,8 @@ bleiben unberührt.
 
 **Fixed in the code (changing it means changing the portal):**
 - First year charged by the day; free from 1 October; renewal on 1 January.
-- 14 days' notice of a fee change; 21 days' grace for a renewal payment still on its way and for a
-  declined one while Stripe retries (built 2026-12-28).
+- 14 days' notice of a fee change; grace for a renewal payment still on its way and for a
+  declined one while Stripe retries, at most 35 days (built 2026-12-28, 35 since 2026-12-29).
 - Deletion link valid one hour.
 - Teams: 14 days to pay after approval; the 3-day rule before a period; reminder 14 days before a paid
   period ends; 14 days' wait for a SEPA debit; failed team renewal ends when Stripe gives up or after
@@ -369,12 +370,13 @@ bleiben unberührt.
 
 **Open points:**
 1. **§ 13, a declined renewal: decided and built (2026-12-28).** A declined card or a bounced
-   debit now keeps the membership, and the team memberships, for up to 21 days while Stripe retries,
-   like a payment still on its way. § 13 above says so. The new statutes (draft of 14.12., § 8 (3))
+   debit now keeps the membership, and the team memberships, while Stripe retries, like a payment
+   still on its way: about 21 days for a card (retries for 3 weeks), about four weeks for SEPA (one
+   retry a week after the bounce), at most 35 days (decided 2026-12-29). § 13 above says so. The new statutes (draft of 14.12., § 8 (3))
    want an email reminder and at least 14 days before a member is struck off: the portal sends no
    email of its own about a failed payment, so Stripe's *Send emails when card payments fail* must be
    on, and its retries must run at least 14 days. Also, § 8 (3) says the member's rights rest while
-   unpaid: the 21 days keep portal and forum access, which the final text may want to say.
+   unpaid: the grace keeps portal and forum access, which the final text may want to say.
 2. **The fee in the rules of procedure.** Rev 4 (02.03.2026) § 2 still names EUR 10/20/50 by
    category, collected by the treasurer by direct debit. The portal charges EUR 15 a year through
    Stripe. The new rules of procedure should match the portal or leave the amount to the membership

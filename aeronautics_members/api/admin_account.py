@@ -27,7 +27,7 @@ from ..services import account_admin as actions
 from ..services import account_directory as directory
 from ..services.access import assignable_roles, describe_account_disable, describe_role_change
 from ..services.audit import about_user, redact_sensitive_audit_value
-from ..services.membership import PAYMENT_STATUS_LABELS
+from ..services.membership import PAYMENT_STATUS_LABELS, renewal_shown_on
 from ..services.privacy import describe_deletion_impact, refresh_subscription_state_before_deletion
 from ..services.pictures import picture_url
 from ._core import Model, UtcDateTime, endpoint
@@ -258,7 +258,7 @@ def _membership(user):
                                                        member.payment_status.replace("_", " ").capitalize()),
         is_active=bool(member.is_active),
         ends_on=member.membership_ends_on,
-        renews_on=None if member.cancel_at_period_end else member.renewal_due_on,
+        renews_on=renewal_shown_on(member),
         has_billing=bool(member.stripe_customer_id or member.stripe_subscription_id),
         picture_replacement_allowed_since=member.avatar_replacement_allowed_at,
     )

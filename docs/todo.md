@@ -49,6 +49,47 @@ phone).
 
 ## Open
 
+### Account page: two small things while a renewal is retried, or billing is gone
+
+- **Added:** 2026-12-29 (from the reviews of PR #108)
+- **What:**
+  1. The overview tile on My Account (`frontend/src/pages/account/Account.tsx`,
+     the membership tile) says "Does not renew" whenever the API sends no
+     renewal day -- also while Stripe is still retrying a declined renewal
+     (status *Payment failed*), which can now last up to 35 days. It should
+     say something like "Payment being retried" then.
+  2. After *Manage billing* answers that the billing details are gone
+     (`billing_gone`), `useBilling` in
+     `frontend/src/pages/account/Membership.tsx` only shows the message; the
+     page keeps its old state and button until a reload. Refetch the account
+     data on that answer.
+- **Why:** wrong or stale words on the member's own page; access itself is
+  right in both cases.
+
+### Team fee by SEPA that clears after the team membership ended: check once
+
+- **Added:** 2026-12-29
+- **What:** on the test server, one Stripe event failed three times and was
+  never recorded: `checkout.session.async_payment_succeeded` for a team fee,
+  5 October 2026, 07:54 UTC ("Team payment event failed; deliver it again").
+  That morning Oprah Donaldson's account had two *Test Mitgliedschaft TDT*
+  subscriptions created and cancelled within minutes, the second at 07:54 --
+  so most likely a SEPA debit cleared for a team membership that had just
+  ended. Stripe keeps full event data only 30 days and the server's log was
+  gone, so the error itself is not known.
+- **Today's code** (`services/team_payments.py`, `_one_time_paid`) records
+  such a payment and tells the admins "A team fee was paid for a membership
+  that had already ended. Refund it in Stripe." -- probably added after that
+  event. So this is a check, not a known bug.
+- **How:** on the test server, join a team with a fee by SEPA (Stripe's test
+  IBAN clears after about three minutes), end the team membership before it
+  clears, then look that the payment is in the money list, the admins got the
+  refund message, and Admin > System health shows no failed event.
+- **Why:** on the live site the same would be somebody's money arriving with
+  nothing recorded (the maintainer: "maybe we should look into this a bit
+  more").
+- **Then:** if it fails, fix it; if not, strike this item.
+
 ### Privacy policy and membership terms drafts: brought up to date for the board
 
 - **Privacy policy published** (2026-11-20, in force that day, the members
@@ -78,7 +119,10 @@ phone).
     while Stripe retries ("building this grace period of 21 days makes sense
     that we do this now"), so it is live before everybody renews on
     1 January. It also settles the audit's M16 (team memberships ended the
-    night a renewal was declined). To check in Stripe's dashboard by the
+    night a renewal was declined). **Changed 2026-12-29:** the grace lasts
+    while Stripe still collects, at most 35 days -- SEPA debits take up to ten
+    days, and one SEPA retry a week after a bounce comes back about day 27;
+    Stripe's settings decided with it are in `docs/maintenance.md`. To check in Stripe's dashboard by the
     maintainer (its API does not show them): retries on and how long; what
     happens after the last; *Send emails when card payments fail* on --
     the new statutes' § 8 (3) wants a reminder by email and at least 14
