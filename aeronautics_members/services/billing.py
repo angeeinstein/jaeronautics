@@ -366,13 +366,10 @@ def get_latest_stripe_subscription_for_member(member):
                 # What missed webhooks would have recorded comes first -- a paid year the
                 # ledger lacks, then the cancellation (the paid period stays, nothing renews)
                 # -- and only then do the references go, so nothing later tries Stripe with
-                # them again, and nothing could repair it afterwards.
-                try:
-                    record_paid_invoices_missing_from_ledger(member, subscription)
-                except stripe.StripeError as exc:
-                    current_app.logger.warning(
-                        "Could not check paid invoices of deleted customer %s for member_id=%s: %s",
-                        customer_id, member.id, exc)
+                # them again, and nothing could repair it afterwards. So when Stripe cannot be
+                # asked for the invoices, the StripeError goes up and the references stay, for
+                # the next try.
+                record_paid_invoices_missing_from_ledger(member, subscription)
                 sync_member_subscription_state_from_subscription(member, subscription)
                 forget_deleted_stripe_customer(member)
                 return None

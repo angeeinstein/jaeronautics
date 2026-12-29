@@ -26,6 +26,16 @@ def member(app):
                        membership_ends_on=YEAR_END, renewal_due_on=date(date.today().year + 1, 1, 1))
 
 
+@pytest.fixture(autouse=True)
+def stripe_has_the_ended_subscription(monkeypatch):
+    """By default Stripe still shows the subscription, ended, of a customer that is gone, with
+    no paid invoices; a test changes what it needs. Nothing goes to Stripe for real."""
+    monkeypatch.setattr(stripe.Subscription, "retrieve", lambda sid, *a, **k: {
+        "id": "sub_gone", "customer": "cus_gone", "status": "canceled"})
+    monkeypatch.setattr(stripe.Customer, "retrieve", lambda cid, *a, **k: {"id": "cus_gone", "deleted": True})
+    monkeypatch.setattr(stripe.Invoice, "list", lambda *a, **k: {"data": []})
+
+
 def _no_such_customer(*_a, **_k):
     raise stripe.InvalidRequestError("No such customer: 'cus_gone'", param="customer", code="resource_missing")
 
@@ -87,6 +97,34 @@ def test_a_first_payment_still_collecting_is_not_made_a_member(app, monkeypatch)
 
     assert member.payment_status != "canceled" and member.stripe_customer_id is None
     assert member_has_active_access(member) is False
+
+
+def test_when_stripe_cannot_be_asked_the_references_stay(client, member, monkeypatch):
+    """Codex on PR #108: a paid year missing from the ledger can only be found while the portal
+    still holds the subscription -- a passing Stripe error must not make it lose it."""
+    year = date.today().year
+    member.payment_status, member.membership_ends_on = "paid", date(year + 1, 12, 31)
+    db.session.commit()
+    monkeypatch.setattr(stripe.billing_portal.Session, "create", _no_such_customer)
+    monkeypatch.setattr(stripe.Subscription, "retrieve", lambda sid, *a, **k: {
+        "id": "sub_gone", "customer": "cus_gone", "status": "canceled"})
+    monkeypatch.setattr(stripe.Customer, "retrieve", lambda cid, *a, **k: {"id": "cus_gone", "deleted": True})
+
+    def busy(*_a, **_k):
+        raise stripe.RateLimitError("too many requests")
+
+    monkeypatch.setattr(stripe.Invoice, "list", busy)
+
+    with pytest.raises(stripe.StripeError):
+        billing.get_latest_stripe_subscription_for_member(member)
+    assert member.stripe_customer_id == "cus_gone" and member.stripe_subscription_id == "sub_gone"
+    db.session.rollback()
+
+    response = send(signed_in(client, member.user), "POST", "/api/v1/account/billing")
+
+    assert response.get_json()["error"]["code"] != "billing_gone"
+    member = db.session.get(Member, member.id)
+    assert member.stripe_customer_id == "cus_gone" and member.stripe_subscription_id == "sub_gone"
 
 
 def test_other_stripe_errors_still_say_try_again(client, member, monkeypatch):

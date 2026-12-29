@@ -365,8 +365,13 @@ def billing_url(member):
                 # What Stripe still has of the ended subscription, recorded first (this also
                 # drops the references when the customer is gone).
                 get_latest_stripe_subscription_for_member(member)
-            except stripe.StripeError:
-                pass
+            except stripe.StripeError as lookup_exc:
+                # Not now: the references stay, so a paid year missing from the ledger can
+                # still be found on the next try.
+                db.session.rollback()
+                current_app.logger.error("Could not reconcile deleted Stripe customer for member_id=%s: %s",
+                                         member.id, lookup_exc)
+                raise ExternalServiceError("The billing page is unavailable. Please try again later.") from None
             forget_deleted_stripe_customer(member)
             log_audit_event(
                 category="membership", event_type="stripe_customer_gone",
