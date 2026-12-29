@@ -102,7 +102,10 @@ phone).
     while Stripe retries ("building this grace period of 21 days makes sense
     that we do this now"), so it is live before everybody renews on
     1 January. It also settles the audit's M16 (team memberships ended the
-    night a renewal was declined). To check in Stripe's dashboard by the
+    night a renewal was declined). **Changed 2026-12-29:** the grace lasts
+    while Stripe still collects, at most 35 days -- SEPA debits take up to ten
+    days, and one SEPA retry a week after a bounce comes back about day 27;
+    Stripe's settings decided with it are in `docs/maintenance.md`. To check in Stripe's dashboard by the
     maintainer (its API does not show them): retries on and how long; what
     happens after the last; *Send emails when card payments fail* on --
     the new statutes' § 8 (3) wants a reminder by email and at least 14

@@ -237,9 +237,11 @@ Stripe's privacy policy.
 - Cancelling: any time on the account page (Stripe's billing page); the
   membership then ends on 31 December, no renewal. No refund for the
   current year.
-- A failed renewal: 21 days' grace with access, both for a payment still on
-  its way and, since 2026-12-28, for a declined one while Stripe retries; then
-  the membership ends; rejoining by paying again.
+- A failed renewal: grace with access while Stripe still collects it -- a
+  payment on its way, and since 2026-12-28 a declined one while Stripe retries
+  (about 21 days for a card, about four weeks for SEPA), at most 35 days (21
+  until 2026-12-29); then the membership ends; rejoining by paying again. The
+  terms in force say 21 days: longer is in the member's favour.
 - A fee change applies from the next renewal; each member is emailed 14 days
   before it. Cancelling before then avoids it.
 - A chargeback (disputed payment) that is lost ends the paid period.

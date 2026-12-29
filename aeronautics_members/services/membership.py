@@ -56,12 +56,20 @@ PAYMENT_STATUS_LABELS = {
 }
 
 # How long a renewal Stripe is still collecting keeps somebody a member past
-# the end of their year. A SEPA debit takes days to confirm -- usually about
-# five business days, sometimes longer -- and it starts on Jan 1, a holiday.
-# A declined card or a debit that bounced gets the same days while Stripe
-# tries again (decided 2026-12-28): an expired card on Jan 1 must not end the
+# the end of their year, at most. A SEPA debit takes days to confirm -- usually
+# about five business days, up to ten calendar days -- and it starts on Jan 1, a
+# holiday. A declined card or a debit that bounced keeps it while Stripe tries
+# again (decided 2026-12-28): an expired card on Jan 1 must not end the
 # membership, and with it the person's paid teams, that same night.
-RENEWAL_GRACE_DAYS = 21
+#
+# In practice Stripe ends it: when it gives up, it cancels the subscription and
+# the membership ends that day (renewal_given_up). Its settings (docs/
+# maintenance.md, "Stripe's settings for it") make that about 21 days for a card
+# (retries for 3 weeks) and about four weeks for SEPA (one retry a week after
+# the bounce, which takes up to ten days again). This is the limit behind it,
+# for a renewal Stripe never gives up on (decided 2026-12-29: 35 days, so the
+# SEPA retry's result still counts; it was 21).
+RENEWAL_GRACE_DAYS = 35
 
 # Statuses under which a renewal can be in flight: Stripe is collecting it, or
 # a payment failed and Stripe retries it. Nobody cancelled.
