@@ -386,11 +386,41 @@ days run out without a final word from Stripe, the night's run ends it as if
 Stripe had given up. The account page's *Paid until* and the cancel and delete
 notes show what the ledger holds, not the year Stripe is still collecting.
 
-**In Stripe's dashboard** (not readable through its API, so not checked by the
-portal): retries for failed subscription payments on, and what happens after
-the last one; *Send emails when card payments fail* on, so the member hears of
-it -- the portal sends no email of its own about a failed payment. The
-welcome email is only sent for somebody's first year, not when a renewal clears.
+The welcome email is only sent for somebody's first year, not when a renewal
+clears.
+
+### Stripe's settings for it (decided 2026-12-29)
+
+Set in Stripe's dashboard, not readable through its API, so not checked by the
+portal. The live account and the test sandbox are set the same. Why: the
+membership terms in force (§ 12) promise 21 days of grace for a failed renewal,
+and Stripe's settings decide how long it really is -- when Stripe cancels, the
+membership ends that day.
+
+- **Card retries** (*Settings > Billing > Subscriptions and emails > Manage
+  failed payments > Card payments*): Smart Retries **within 3 weeks**. It was
+  2 weeks, which would have ended memberships a week before the terms say.
+- **SEPA Direct Debit retries** (*Local payment methods*, same page): **on, 1
+  or 2 retries**, finishing within about two weeks of the first debit -- a
+  SEPA debit takes about five business days to clear, so the last one is
+  settled around day 21. Stripe retries a debit only when the account lacked
+  funds, at most twice within 30 days; a retry later than the 21 days would
+  only win back a membership whose teams have already ended. Each failed debit
+  may cost a fee: 2027 is the first year with this, so look how many fail.
+  Without retries Stripe cancels at once after a bounced debit, which broke
+  § 12.
+- **After the last retry**: *Cancel the subscription*.
+- **A payment waiting for 3D Secure**: cancelled after **3 weeks** (was 15
+  days), the same as the rest.
+- **Emails** (Stripe's, in **English** like the portal): failed card payments
+  and failed debits, expiring cards, the 3D Secure link with reminders, all
+  linking to a Stripe page where the payment method can be changed; receipts
+  for payments and refunds. The portal sends no email of its own about a
+  failed payment.
+- **Payouts: manual, on purpose.** Renewal money stays with Stripe until
+  somebody pays it out.
+- **Invoices** (unpaid ones stay *past due* 60 days): not used; set them to
+  cancel if paying by invoice is ever switched on.
 
 ## Joining on 30 and 31 December
 
