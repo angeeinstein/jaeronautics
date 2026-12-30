@@ -679,8 +679,11 @@ def seed(app, app_module, subscriptions):
     stay(active.user, None, 9, 2, 15, at=clubroom, out=clubroom)
 
     def remote(user, days, hours, note, marked=None):
-        # 19:00 local (summer or winter alike: 17:00 or 18:00 UTC is evening either way).
-        started = (morning - timedelta(days=days)).replace(hour=17, minute=0, second=0)
+        # 19:00 local (summer or winter alike: 17:00 or 18:00 UTC is evening either way), counted
+        # in attendance days -- which turn at 03:15, so between midnight and then "yesterday" is
+        # a day further back, and a test adding remote work "yesterday" met this one.
+        day = attendance.day_of(now) - timedelta(days=days)
+        started = morning.replace(year=day.year, month=day.month, day=day.day, hour=17, minute=0, second=0)
         record = AttendanceStay(user_id=user.id, team_id=rocket.id, remote=True, note=note, started_at=started,
                                 ended_at=started + timedelta(hours=hours), created_at=started)
         if marked:
