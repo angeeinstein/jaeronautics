@@ -215,6 +215,24 @@ class TestFoundInTheReviews:
         claims = identity.build_work_email_verification_claims(member)
         assert identity.mark_work_email_verified_from_token(claims, member) is False
 
+    def test_and_the_confirmation_page_says_so(self, app, client):
+        """Codex on PR #109: the page said "confirmed" for a confirmation that was refused."""
+        make_member(email="taken2@edu.example.at")
+        member = make_member(email="e@example.com", email_work="taken2@edu.example.at")
+        member.email_work_verified_at = None
+        db.session.commit()
+        token = identity.generate_token("verify-work-email", **identity.build_work_email_verification_claims(member))
+        db.session.commit()
+
+        client.get(f"/verify-work-email/{token}")
+
+        with client.session_transaction() as session:
+            flashes = session.get("_flashes", [])
+        said = " ".join(message for _category, message in flashes)
+        assert "cannot be confirmed" in said and "has been confirmed" not in said
+        assert ("warning", next(m for c, m in flashes if "cannot be confirmed" in m)) in flashes
+        assert db.session.get(type(member), member.id).email_work_verified_at is None
+
     @pytest.mark.parametrize("src", ["/static/%2e%2e/forum/logout", "/static/.%2E/forum/logout",
                                      "static/%2e%2e/forum/logout", "/static/%252e%252e/x", "/static\\..\\x"])
     def test_encoded_dots_do_not_get_past_the_image_rule(self, app, src):

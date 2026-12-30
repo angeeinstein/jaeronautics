@@ -13,6 +13,7 @@ from ..services.forum import (
 from ..services.identity import (
     TOKEN_MAX_AGE_VERIFY_EMAIL,
     email_verification_claims_match,
+    is_another_accounts_login,
     mark_email_verified_from_token,
     mark_work_email_verified_from_token,
     work_email_verification_claims_match,
@@ -159,6 +160,14 @@ def verify_work_email(token):
         return redirect(url_for("auth.login"))
 
     signed_in_here = current_user.is_authenticated and member.user_id == current_user.id
+    if not member.email_work_is_verified and is_another_accounts_login(member.email_work, member):
+        # Refused, and said so: it signs in to another account already, so confirmed here it
+        # would sign in nowhere.
+        flash(_("This address is already the sign-in address of another account, so it cannot be "
+                "confirmed for this membership. Please contact us if it is yours."), "warning")
+        if signed_in_here:
+            return redirect(url_for(get_member_portal_target(current_user)))
+        return redirect(url_for("auth.login"))
     claimed = None
     if mark_work_email_verified_from_token(token_data, member):
         try:

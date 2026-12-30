@@ -153,3 +153,13 @@ def make_member(email="member@example.com", **overrides):
     db.session.add_all([user, member])
     db.session.commit()
     return member
+
+
+@pytest.fixture(autouse=True)
+def payment_pages_open(request, monkeypatch):
+    """On 30 and 31 December the portal opens no membership payment page
+    (membership.checkout_closed_until). Every other test runs as on any other day of the year,
+    whenever it runs; only the tests of that rule see it."""
+    if request.module.__name__.endswith("test_checkout_closed"):
+        return
+    monkeypatch.setattr("aeronautics_members.services.billing.checkout_closed_until", lambda now=None: None)
