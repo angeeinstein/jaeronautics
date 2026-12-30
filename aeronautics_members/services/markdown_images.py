@@ -6,7 +6,12 @@ something in each reader's name (``![x](/forum/logout)`` signed everybody out). 
 only come from the portal's static files or from another site; any other address on the portal
 -- relative, protocol-relative or absolute -- is shown as its text instead.
 """
+import re
 from urllib.parse import unquote, urlsplit
+
+# A host name as written plainly: what a browser would rewrite -- percent-encoding, full-width
+# or other non-ASCII letters, a login in front, brackets -- is not accepted at all.
+_PLAIN_HOST = re.compile(r"[A-Za-z0-9.-]+(:[0-9]{1,5})?")
 
 #: Where on the portal an image may come from: files that do nothing when fetched.
 ALLOWED_OWN_PATHS = ("/static/",)
@@ -33,13 +38,24 @@ def image_allowed(src):
     except ValueError:
         return False
     if parts.scheme in ("http", "https") and parts.hostname:
-        if parts.hostname.lower().rstrip(".") != _own_host():
+        if not _PLAIN_HOST.fullmatch(parts.netloc or ""):
+            return False  # it could be the portal, written so it does not look like it
+        own = _own_host()
+        host = parts.hostname.lower().rstrip(".")
+        if not own:
+            return False  # which site is ours is not known here: none counts as another
+        if host != own:
+            if any(label.startswith("xn--") for label in host.split(".")) and not own.startswith("xn--"):
+                # An encoded name (as the renderer writes non-ASCII ones) could read as ours.
+                return False
             return True  # another site: it cannot act in the reader's name here
         path = parts.path or "/"
     elif parts.scheme or parts.netloc or src.startswith("//"):
         return False  # data:, javascript:, protocol-relative and the like
+    elif not parts.path.startswith("/"):
+        return False  # relative to the page it is on: that is wherever the text is shown
     else:
-        path = parts.path if parts.path.startswith("/") else "/" + parts.path
+        path = parts.path
     # As a browser reads it: %2e%2e is "..". No dot segments, nothing left encoded.
     decoded = unquote(path)
     if "%" in decoded or any(segment in (".", "..") for segment in decoded.split("/")):

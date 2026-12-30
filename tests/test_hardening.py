@@ -241,6 +241,32 @@ class TestFoundInTheReviews:
         with app.test_request_context("/"):
             assert image_allowed(src) is False
 
+    @pytest.mark.parametrize("src", ["https://%6dembers.test/forum", "https://ｍembers.test/forum",
+                                     "https://x@members.test/forum", "https://members.test./forum",
+                                     "https://MEMBERS.test/forum"])
+    def test_the_portal_written_another_way_is_still_the_portal(self, app, monkeypatch, src):
+        """Codex on PR #109: a browser turns an encoded or unusual host name back into the portal's."""
+        from aeronautics_members.services import markdown_images
+
+        monkeypatch.setattr(markdown_images, "_own_host", lambda: "members.test")
+        assert markdown_images.image_allowed(src) is False
+        assert markdown_images.image_allowed("https://example.org/a.png") is True
+
+    def test_and_through_the_renderer(self, app, monkeypatch):
+        """A second opinion on PR #109: the renderer rewrites non-ASCII host names (xn--...),
+        relative addresses resolve against the page, and an unknown own host proves nothing."""
+        from aeronautics_members.services import markdown_images
+        from aeronautics_members.services.legal_texts import _markdown
+
+        monkeypatch.setattr(markdown_images, "_own_host", lambda: "members.test")
+        html = _markdown.render("![a](https://ｍｅｍｂｅｒｓ.test/forum/logout) ![b](static/x.png) "
+                                "![c](https://example.org/ok.png)")
+        assert "forum/logout" not in html and 'src="static/x.png"' not in html
+        assert 'src="https://example.org/ok.png"' in html
+
+        monkeypatch.setattr(markdown_images, "_own_host", lambda: "")
+        assert markdown_images.image_allowed("https://members.test/forum/logout") is False
+
     def test_ordinary_page_names_are_kept(self, app):
         from aeronautics_members.services.messages import page_without_secrets
 
