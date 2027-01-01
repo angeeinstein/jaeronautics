@@ -360,12 +360,23 @@ def _uploaded(folder, data, name, role):
             f'{role}: document "{slug}" is not a text there is ({", ".join(known)}).']
     if team is not None and not legal.TEAM_SLUG.match(team):
         return None, None, None, None, [f'{role}: team "{team}" is not a short name (a-z, 0-9, -).']
-    where = Path(folder) / (f"{legal.TEAMS_FOLDER}/{team}/" if team else "") / slug / language
+    # Every part of the path checked before anything is written: the language too, which is
+    # otherwise a folder name taken from the file.
+    if language not in legal.LANGUAGES:
+        return None, None, None, None, [
+            f'{role}: language "{language[:20]}" is not one of {", ".join(legal.LANGUAGES)}.']
+    try:
+        day = legal._as_date(meta.get("version")) if meta.get("version") not in (None, "") else None
+    except (TypeError, ValueError):
+        day = None
+    base = Path(folder).resolve()
+    where = (base / (f"{legal.TEAMS_FOLDER}/{team}/" if team else "") / slug / language).resolve()
+    # Named after its version, as it would be in legal/: what the file was called on somebody's
+    # computer does not matter, and is never used.
+    path = where / (f"{day.isoformat()}.md" if day else "upload.md")
+    if base not in path.parents:
+        return None, None, None, None, [f"{role}: the file cannot be placed."]
     where.mkdir(parents=True, exist_ok=True)
-    # Named after its version, as it would be in legal/: what the file was
-    # called on somebody's computer does not matter.
-    day = legal._as_date(meta.get("version")) if meta.get("version") not in (None, "") else None
-    path = where / (f"{day.isoformat()}.md" if day else (Path(name or "").name or "upload.md"))
     path.write_text(text, encoding="utf-8")
     return path, slug, language, team, []
 

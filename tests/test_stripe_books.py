@@ -409,7 +409,8 @@ class TestThePage:
 
 @pytest.mark.parametrize("since, until, expected", [
     (None, None, (None, TODAY)),
-    (date(YEAR, 1, 1), date(YEAR, 1, 31), (date(YEAR, 1, 1), date(YEAR, 1, 31))),
+    # Last year's January: always in the past (this year's ends today, on 1 January).
+    (date(YEAR - 1, 1, 1), date(YEAR - 1, 1, 31), (date(YEAR - 1, 1, 1), date(YEAR - 1, 1, 31))),
     (date(2999, 1, 1), None, (None, TODAY)),          # after the end
     (None, date(2999, 1, 1), (None, TODAY)),          # no later than today
     (date(1999, 1, 1), None, (None, TODAY)),
