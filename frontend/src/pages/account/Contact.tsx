@@ -29,7 +29,7 @@ const normal = (value: string | null | undefined) => (value ?? '').trim().toLowe
 
 /** Whether the field still holds the saved address -- what its state is about. */
 function same(value: string, saved: Address | null): saved is Address {
-  return saved !== null && value.trim().toLowerCase() === saved.address.toLowerCase();
+  return value.trim().toLowerCase() === saved?.address.toLowerCase();
 }
 
 function initial(contact: Contact): ContactIn {

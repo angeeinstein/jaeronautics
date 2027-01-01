@@ -54,7 +54,13 @@ test.describe('joining', () => {
     await page.getByRole('button', { name: 'Continue' }).click();
 
     await expect(page.getByText('Please choose your programme and the year you started.')).toBeVisible();
-    await expect(page.getByRole('textbox', { name: /^First name/ })).toBeFocused();
+    // The first field refused is a choice, the salutation: its first option takes the focus.
+    await expect(
+      page
+        .getByRole('radiogroup', { name: /^Salutation/ })
+        .getByRole('radio')
+        .first(),
+    ).toBeFocused();
     await page.getByRole('button', { name: 'Back' }).click();
     await pick(page, /^Company or partner/);
     await expect(page.getByRole('radio', { name: /^Aviation/ })).toHaveCount(0);

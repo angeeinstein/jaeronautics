@@ -402,9 +402,18 @@ function Form({ door, options }: { door: Door; options: FormOptions }) {
       column.current?.scrollIntoView({ block: 'start', behavior: reduceMotion ? 'auto' : 'smooth' });
   }, [at, reduceMotion]);
 
-  // After a refusal -- not while a refused field is corrected -- to the first field refused.
+  // After a refusal -- not while a refused field is corrected -- to the first field refused. A
+  // choice refused with an error is marked on its group (Mantine 9.9.1), which takes no focus: its
+  // chosen option, else its first.
   useEffect(() => {
-    if (refusals) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    if (!refusals) return;
+    const refused = form.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    const option = (selector: string) => refused?.querySelector<HTMLElement>(selector);
+    const target =
+      refused?.getAttribute('role') === 'radiogroup'
+        ? (option('[role="radio"][aria-checked="true"], input:checked') ?? option('[role="radio"], input'))
+        : refused;
+    target?.focus();
   }, [refusals]);
 
   const go = (index: number) => {
