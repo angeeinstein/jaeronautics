@@ -61,6 +61,23 @@ phone).
   renewal Stripe is retrying now reads "Payment being retried" instead of
   "Does not renew".
 
+### Joining: focus on a refused programme and on the terms box
+
+- **Added:** 2027-01-02 (a second opinion on the Mantine 9.9.1 fix in #105)
+- **What:** after *Continue* with a refused field, the first refused field
+  takes the focus (`MembershipForm.tsx`, the effect on `refusals`, which
+  looks for the first `aria-invalid="true"`). Two fields are never marked, so
+  the cursor stays on *Continue* when they are the only ones refused:
+  - the programme and year (`components/YearGroupPicker.tsx`): its refusal
+    is a separate text, the `Radio.Group` gets no `error`;
+  - the terms checkbox on the last step: Mantine's `Checkbox` sets no
+    `aria-invalid` for an error.
+- **Fix:** mark them (`aria-invalid` on the picker's radiogroup while its
+  error shows; on the checkbox input), so the same effect finds them. A test
+  each in `e2e/join.spec.ts`.
+- **Why:** keyboard and screen-reader users land on the problem; the others
+  already do.
+
 ### Team fee by SEPA that clears after the team membership ended: check once
 
 - **Added:** 2026-12-29
