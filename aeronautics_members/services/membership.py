@@ -246,6 +246,13 @@ def member_has_active_access(member, on_date=None):
 NOT_RENEWING_STATUSES = {"cancel_scheduled", "canceled", "failed", "expired", "dispute_lost"}
 
 
+def payment_being_retried(member, on_date=None):
+    """A renewal was declined and Stripe is trying again, while the grace keeps the membership:
+    it may still renew, so the pages say so rather than "does not renew"."""
+    return bool(member is not None and member.payment_status == "failed"
+                and renewal_in_flight(member, on_date))
+
+
 def renewal_shown_on(member, on_date=None):
     """The day the membership renews, as the account pages show it -- or None when it will not:
     set to stop, ended or not started, or a payment being retried. The stored renewal day stays

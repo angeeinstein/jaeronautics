@@ -75,7 +75,7 @@ class TestWhatItSays:
             "company_name": None,
             "state": "active", "payment_status": "paid", "payment_status_label": "Paid", "is_active": True,
             "ends_on": THIS_YEAR_END.isoformat(), "renews_on": date(date.today().year + 1, 1, 1).isoformat(),
-            "has_billing": False, "picture_replacement_allowed_since": None,
+            "has_billing": False, "picture_replacement_allowed_since": None, "payment_retried": False,
         }
         assert body["old_forum"] is None
         assert body["forum"]["status"] in {"disabled", "needs_avatar"}

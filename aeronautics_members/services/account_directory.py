@@ -240,7 +240,9 @@ def page_of_accounts(*, search="", membership="all", role="all", account="all", 
     last_page = max(1, -(-total // per_page))
     page = min(max(page, 1), last_page)
     rows = db.session.execute(
-        query.options(selectinload(User.member), selectinload(User.roles), selectinload(User.imported_forum_profile))
+        # The member's recorded periods too: each row shows what is paid for (membership.paid_until).
+        query.options(selectinload(User.member).selectinload(Member.membership_periods), selectinload(User.roles),
+                      selectinload(User.imported_forum_profile))
         .order_by(*_order_by(sort, direction))
         .limit(per_page)
         .offset((page - 1) * per_page)

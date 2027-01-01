@@ -87,6 +87,8 @@ export function MembershipTab({ account }: { account: Account }) {
               'Renews',
               membership.renews_on ? (
                 <span className="ja-figures">{formatDate(membership.renews_on)}</span>
+              ) : membership.payment_retried ? (
+                'Payment being retried'
               ) : (
                 'No, it ends with the paid period'
               ),
