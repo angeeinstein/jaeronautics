@@ -285,6 +285,13 @@ def _confirm_email_first():
 def forum_logout():
     forum_logout_error = None
     forum_logout_attempted = False
+    # A GET, because the forum's own sign-out sends people here. So only a page the browser
+    # opens signs out -- not an image or a script on a page fetching this address in somebody's
+    # name. (Every current browser says which; an old one that does not is let through.) A link
+    # followed from elsewhere still signs out: a nuisance, not a way in.
+    fetched_as = (request.headers.get("Sec-Fetch-Dest") or "document").lower()
+    if fetched_as not in ("document", "iframe") and current_user.is_authenticated:
+        return redirect(url_for("account.account"))
     if current_user.is_authenticated:
         user = current_user._get_current_object()
         forum_logout_attempted, forum_logout_error = log_out_forum_session_if_possible(user)

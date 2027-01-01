@@ -36,6 +36,7 @@ from flask import current_app
 from markdown_it import MarkdownIt
 from markupsafe import Markup
 
+from .markdown_images import guard_images
 from ..db_models import Mailing, MailingRecipient, Member, Team, TeamMembership, User, db
 from ..mail_utils import send_mail
 from ..member_categories import CATEGORY_LABELS, CATEGORY_ORDER
@@ -89,9 +90,9 @@ UNSUBSCRIBE_PURPOSE = "news-unsubscribe"
 
 # Links as [text](https://...) or <https://...>: bare addresses are not turned
 # into links, which would need another package.
-_markdown = MarkdownIt("commonmark", {"html": False, "linkify": False, "typographer": False}).enable(
+_markdown = guard_images(MarkdownIt("commonmark", {"html": False, "linkify": False, "typographer": False}).enable(
     ["table", "strikethrough"]
-)
+))
 
 
 def _aware(moment):

@@ -486,7 +486,11 @@ external work. Archive the old price in Stripe once nobody is on it.
 The statutes, rules of procedure, membership terms, privacy policy, the
 rest and each team's rules are Markdown. A new version is uploaded on Admin →
 Legal Texts and published there (below, "Kept in the portal";
-`docs/legal-texts-in-portal-plan.md`). The versions from before are files in
+`docs/legal-texts-in-portal-plan.md`). Images in the Markdown are allowed
+(also in team mailings), but only from the portal's `/static/` files or
+from another site: an image pointing anywhere else on the portal is shown as
+its text, because every reader's browser would fetch it with their session
+(`services/markdown_images.py`). The versions from before are files in
 the repository and stay there, read-only: one folder per text, one per
 language, one file per version, named after the version's day. The portal
 reads both; the newest published version whose day has come is in force,
@@ -1107,6 +1111,13 @@ Card readers and other devices that talk to the portal: Admin › Settings ›
 Devices (admins: `devices.manage`). The plan, and what is decided:
 `docs/devices-plan.md`; the code: `services/devices.py`,
 `services/device_types.py`, `api/devices.py`.
+
+- **Size of what a device sends:** its JSON reports are read before the
+  device is known, so they are kept small: `DEVICE_MAX_BODY` (64 KB, in
+  `config.py`, or the environment). It is set per endpoint (`max_body` in
+  `api/_core.py`): an endpoint that one day takes pictures -- for a vending
+  machine's screen, say -- gets its own, larger limit there. Crash dumps have
+  their own (`device_crashes.MAX_SIZE`).
 
 - **Adding one:** its type and its **owner** -- the association or a team --
   and, if wanted, a name (its random code, such as `K7MQ-2X9A`, stands in for
