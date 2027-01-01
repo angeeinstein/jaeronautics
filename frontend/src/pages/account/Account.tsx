@@ -173,7 +173,11 @@ function MembershipTile({ membership }: { membership: MemberAccount['membership'
             {membership.starts_on ? <span>{`Since ${formatDate(membership.starts_on)}`}</span> : null}{' '}
             {membership.active ? (
               <span>
-                {membership.renews_on ? `Renews ${formatDate(membership.renews_on)}` : 'Does not renew'}
+                {membership.renews_on
+                  ? `Renews ${formatDate(membership.renews_on)}`
+                  : membership.payment_retried
+                    ? 'Payment being retried'
+                    : 'Does not renew'}
               </span>
             ) : null}
           </span>

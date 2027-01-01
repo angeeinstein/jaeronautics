@@ -618,3 +618,70 @@ class TestASepaRetry:
         assert _access(member) is True
         today["day"] = YEAR_END + timedelta(days=36)
         assert _access(member) is False
+
+
+class TestWhatThePagesSayWhileStripeRetries:
+    """Seen on the live site (2027-01-01): declined renewals read "Paid until 31.12.2027" and "No,
+    it ends with the paid period" on the admin pages, while Stripe was still trying."""
+
+    def _declined_member(self, today):
+        member = _renewing_member(payment_status="failed", membership_ends_on=date(2027, 12, 31))
+        today["day"] = date(2027, 1, 1)
+        return member
+
+    def test_the_admin_account_page(self, app, client, today):
+        from api_helpers import signed_in
+        from test_admin_reviews import _staff
+
+        member = self._declined_member(today)
+        signed_in(client, _staff("boss@example.org", "admin"))
+
+        membership = client.get(f"/api/v1/admin/accounts/{member.user_id}").get_json()["membership"]
+
+        assert membership["ends_on"] == YEAR_END.isoformat()
+        assert membership["renews_on"] is None and membership["payment_retried"] is True
+
+    def test_the_accounts_list(self, app, client, today):
+        from api_helpers import signed_in
+        from test_admin_reviews import _staff
+
+        member = self._declined_member(today)
+        signed_in(client, _staff("boss@example.org", "admin"))
+
+        rows = client.get("/api/v1/admin/accounts").get_json()["items"]
+        row = next(r for r in rows if r["id"] == member.user_id)
+        assert row["membership_until"] == YEAR_END.isoformat()
+
+    def test_the_members_own_page(self, app, today):
+        from aeronautics_members.api.account import _membership
+
+        card = _membership(self._declined_member(today), None)
+        assert card.ends_on == YEAR_END and card.payment_retried is True
+
+    def test_not_once_the_grace_is_over(self, app, today):
+        from aeronautics_members.api.account import _membership
+
+        member = self._declined_member(today)
+        today["day"] = YEAR_END + timedelta(days=RENEWAL_GRACE_DAYS + 1)
+        assert _membership(member, None).payment_retried is False
+
+    def test_not_for_a_member_from_before_the_ledger(self, app, today):
+        """A second opinion: without recorded periods there is no grace, so no "being retried"."""
+        from aeronautics_members.services.membership import payment_being_retried
+
+        member = make_member(email="legacy@example.com", payment_status="failed", is_active=True,
+                             membership_ends_on=date(2027, 12, 31))
+        today["day"] = date(2027, 1, 5)
+        assert payment_being_retried(member) is False
+
+    def test_the_list_shows_what_is_paid_whatever_the_status(self, app, client, today):
+        """The cached end also runs ahead for a renewal whose invoice.paid was missed."""
+        from api_helpers import signed_in
+        from test_admin_reviews import _staff
+
+        member = _renewing_member(payment_status="paid", membership_ends_on=date(2027, 12, 31))
+        today["day"] = date(2027, 1, 1)
+        signed_in(client, _staff("boss@example.org", "admin"))
+
+        rows = client.get("/api/v1/admin/accounts").get_json()["items"]
+        assert next(r for r in rows if r["id"] == member.user_id)["membership_until"] == YEAR_END.isoformat()

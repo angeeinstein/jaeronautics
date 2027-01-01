@@ -33,10 +33,11 @@ from ..services.forum import generate_unique_forum_username
 from ..services.membership import (
     format_membership_date_display,
     member_has_active_access,
+    payment_being_retried,
     renewal_shown_on,
     sync_member_active_state,
 )
-from ..services.periods import coverage_end
+from ..services.periods import paid_until
 from ..services.signup import invoice_payments_allowed
 from ..app import format_bytes_human, limiter
 from ..blueprints._email_cooldown import remember_sent, sent_just_now
@@ -68,6 +69,8 @@ class MembershipCardOut(Model):
     ends_on: date | None
     #: None when it does not renew.
     renews_on: date | None
+    #: A declined renewal Stripe is still retrying: it may yet renew.
+    payment_retried: bool = False
     auto_renew: bool
     #: Paid, and Stripe's confirmation not here yet: ask again in a moment.
     activating: bool
@@ -271,7 +274,7 @@ def _membership(member, subscription):
         # "Paid until": what the ledger holds -- not a year Stripe is still trying to collect. And
         # no renewal day while a payment has failed: Stripe is retrying it.
         starts_on=member.membership_starts_on, ends_on=_paid_until(member),
-        renews_on=renewal_shown_on(member),
+        renews_on=renewal_shown_on(member), payment_retried=payment_being_retried(member),
         auto_renew=not (member.cancel_at_period_end or stopped_early), activating=activating, note=note,
         may_manage_billing=bool(member.stripe_customer_id), may_resume_payment=may_resume, may_rejoin=may_rejoin,
         invoice_payments=invoice_payments_allowed(),
@@ -344,9 +347,7 @@ def _change_request(member):
 
 
 def _paid_until(member):
-    """The end of what is paid for: the ledger's, where there is one. The cached end moves on as
-    soon as Stripe starts collecting a renewal, also one that is then declined."""
-    return coverage_end(member) or member.membership_ends_on
+    return paid_until(member)
 
 
 def _deletion(member):

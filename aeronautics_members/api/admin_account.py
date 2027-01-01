@@ -27,7 +27,8 @@ from ..services import account_admin as actions
 from ..services import account_directory as directory
 from ..services.access import assignable_roles, describe_account_disable, describe_role_change
 from ..services.audit import about_user, redact_sensitive_audit_value
-from ..services.membership import PAYMENT_STATUS_LABELS, renewal_shown_on
+from ..services.membership import PAYMENT_STATUS_LABELS, payment_being_retried, renewal_shown_on
+from ..services.periods import paid_until
 from ..services.privacy import describe_deletion_impact, refresh_subscription_state_before_deletion
 from ..services.pictures import picture_url
 from ._core import Model, UtcDateTime, endpoint
@@ -78,6 +79,8 @@ class Membership(Model):
     ends_on: date | None
     #: ``None`` when it does not renew (cancelled).
     renews_on: date | None
+    #: A declined renewal Stripe is still retrying: it may yet renew.
+    payment_retried: bool = False
     #: Whether Stripe holds a customer or subscription for it, which a billing sync needs.
     has_billing: bool
     #: Since when the member may replace their approved profile picture.
@@ -257,8 +260,9 @@ def _membership(user):
         payment_status_label=PAYMENT_STATUS_LABELS.get(member.payment_status,
                                                        member.payment_status.replace("_", " ").capitalize()),
         is_active=bool(member.is_active),
-        ends_on=member.membership_ends_on,
+        ends_on=paid_until(member),
         renews_on=renewal_shown_on(member),
+        payment_retried=payment_being_retried(member),
         has_billing=bool(member.stripe_customer_id or member.stripe_subscription_id),
         picture_replacement_allowed_since=member.avatar_replacement_allowed_at,
     )

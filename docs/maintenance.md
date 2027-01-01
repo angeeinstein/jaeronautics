@@ -411,24 +411,29 @@ portal. The live account and the test sandbox are set the same. Why: the
 membership terms in force (§ 12) promise 21 days of grace for a failed renewal,
 and Stripe's settings decide how long it really is -- when Stripe cancels, the
 membership ends that day. The portal's own limit (35 days) is only behind it.
+Set on 2027-01-01 (the card and SEPA retries, the sandbox's emails); the sandbox
+keeps "Payment method updates" on *Use a mix of both (Legacy)*, as switching it
+cannot be undone and it only concerns the sandbox.
 
 - **Card retries** (*Settings > Billing > Subscriptions and emails > Manage
   failed payments > Card payments*): Smart Retries **within 3 weeks**. It was
   2 weeks, which would have ended memberships a week before the terms say.
 - **SEPA Direct Debit retries** (*Local payment methods*, same page): **on, one
-  retry, about a week after the bounce.** Not sooner: a debit bounces mostly
-  for lack of money, which two days later is usually still lacking ("if we try
-  again on the 3rd of January and they still don't have money on there, it's
-  kind of pointless"). One is enough -- whoever still wants to be a member
-  rejoins. A SEPA debit takes up to ten days to bounce, so: bounce known about
-  day 10, retry about day 17, its result about day 27, within the portal's 35
-  days. Stripe retries only when the account lacked funds (at most twice
-  within 30 days); each failed debit may cost a fee, and 2027 is the first year
-  with this, so look how many fail. Without retries Stripe cancels at once
-  after a bounce, which broke § 12.
+  retry, 5 business days after the bounce** (Stripe offers 2 to 10 business
+  days; 5 is a calendar week). Not sooner: a debit bounces mostly for lack of
+  money, which two days later is usually still lacking ("if we try again on
+  the 3rd of January and they still don't have money on there, it's kind of
+  pointless"). One is enough -- whoever still wants to be a member rejoins. A
+  SEPA debit takes up to ten days to bounce, so: bounce known about day 10,
+  retry about day 17, its result about day 27, within the portal's 35 days.
+  Stripe retries only when the account lacked funds; each failed debit may
+  cost a fee, and 2027 is the first year with this, so look how many fail.
+  Without retries Stripe cancels at once after a bounce, which broke § 12.
 - **After the last retry**: *Cancel the subscription*.
-- **A payment waiting for 3D Secure**: cancelled after **3 weeks** (was 15
-  days), the same as the rest.
+- **A payment waiting for 3D Secure**: Stripe offers 1, 2, 3, 5, 7, 15, 30 or
+  60 days -- not 3 weeks. **30 days** matches the rest: the portal waits while
+  Stripe still collects (up to 35 days), so whoever confirms by then stays a
+  member. (15 days, as before, would end these a week before declined cards.)
 - **Emails** (Stripe's, in **English** like the portal): failed card payments
   and failed debits, expiring cards, the 3D Secure link with reminders, all
   linking to a Stripe page where the payment method can be changed; receipts

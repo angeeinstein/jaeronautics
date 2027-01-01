@@ -97,7 +97,13 @@ export function MembershipCard({ membership }: { membership: Membership }) {
             ['Paid until', membership.ends_on ? formatDate(membership.ends_on) : null],
             [
               'Renews',
-              membership.renews_on ? formatDate(membership.renews_on) : membership.auto_renew ? null : 'No',
+              membership.renews_on
+                ? formatDate(membership.renews_on)
+                : membership.payment_retried
+                  ? 'Payment being retried'
+                  : membership.auto_renew
+                    ? null
+                    : 'No',
             ],
           ]}
         />
