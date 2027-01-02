@@ -115,6 +115,8 @@ TEST_DATABASE_URL='mysql+pymysql://user:password@localhost/test_{worker}' \
     python -m pytest -q -n 4 tests/test_races_mariadb.py
 ```
 
+CI runs them in its MariaDB job (`migrations-mariadb`).
+
 The tests of the old forum's one-off import (moving the board, the people,
 BBCode, the MyBB converter) are skipped by default; the import is done.
 `python -m pytest -m forum_import` runs them if it is ever needed again.
