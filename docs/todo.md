@@ -107,6 +107,26 @@ phone).
 - **Decided:** a student has no company in this portal; the kinds decide,
   nothing specific to this association.
 
+### Automatic backups (near future, not yet scheduled)
+
+- **Added:** 2027-01-02 (the maintainer: "build automatic backups, because
+  currently they are only manual")
+- **What:** backups made on a schedule, not only from *Settings › Backup and
+  restore* (`services/backup.py`, `create_backup`; kept in `BACKUP_DIR`,
+  by default `storage/backups`).
+- **Open questions, to settle before building:**
+  - **The passphrase.** Today it is stored nowhere, so only a person can
+    make a backup. Unattended needs a key the server holds -- best a public
+    key (the server encrypts, only the private key kept offline decrypts),
+    so a copy of the server alone cannot open its backups.
+  - **Where to.** A backup on the same server is lost with the server: a
+    copy elsewhere (object storage, another machine, a mailbox?).
+  - **How often and how many kept** (e.g. nightly, 7 daily + 4 weekly +
+    12 monthly), and the disk space that takes.
+  - **Telling someone** when one fails or none was made for too long
+    (System health, an email to the admins).
+- **Why:** a lost or broken server should not cost more than a day.
+
 ### Team fee by SEPA that clears after the team membership ended: check once
 
 - **Added:** 2026-12-29
