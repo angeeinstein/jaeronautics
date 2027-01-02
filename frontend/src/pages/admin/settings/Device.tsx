@@ -410,11 +410,12 @@ function DeviceApi({
   const [data, setData] = useState<Record<string, string>>({});
   const [answer, setAnswer] = useState<{ id: string; text: string } | null>(null);
   const send = useMutation({
-    mutationFn: ({ body }: { id: string; body: Schemas['DeviceTryIn'] }) =>
+    // The id names the try for onSuccess; only the body is sent.
+    mutationFn: (sent: { id: string; body: Schemas['DeviceTryIn'] }) =>
       call(
         api.POST('/api/v1/admin/devices/{device_id}/try', {
           params: { path: { device_id: device.id } },
-          body,
+          body: sent.body,
         }),
       ),
     onSuccess: async (result, { id }) => {
