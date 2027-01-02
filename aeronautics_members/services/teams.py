@@ -977,6 +977,10 @@ def _lock_team(team):
     admins each removing a different lead would otherwise both see one left.
     """
     db.session.execute(locked(db.select(Team.id).where(Team.id == team.id))).all()
+    # And read its roles and permissions afresh when next asked: loaded earlier in this request
+    # (checking the actor's own permissions does), they are from before the lock -- a lead
+    # appointed meanwhile would not be seen. The locked select above refreshes no collection.
+    db.session.expire(team, ["roles", "permission_exceptions"])
 
 
 def _within_own(actor, team, permissions):
@@ -1749,6 +1753,10 @@ def why_not_removable(actor, team, user):
     could leave the team without a lead -- they are dismissed as lead first, which has its own
     permission and guards the last lead. And nobody who holds more in the team than ``actor``
     (docs/permissions-plan.md, decision 8). Without an actor (the system) only the first.
+
+    Only *Remove members* asks this. A lead's membership still ends when they leave themselves,
+    when their association membership lapses, or with their erasure -- none is somebody else
+    using *Remove members*.
     """
     if any(team_role.user_id == user.id and team_role.role == ROLE_LEAD for team_role in team.roles):
         return "This is a lead of the team. Dismiss them as lead first."
@@ -1766,9 +1774,11 @@ def remove(actor, team, membership_id, reason):
     reason = (reason or "").strip()
     if not reason:
         raise ValidationError("Give a reason; it stays in the record.", code="team_removal_reason_missing")
-    # Under the team's lock, like the role changes: a lead appointed meanwhile is seen.
-    _lock_team(team)
+    # The membership first, then the team -- the order a team payment's webhook takes them (the
+    # membership, then the team row through the new payment's foreign key): the other way round
+    # the two could deadlock. The team's lock makes a lead appointed meanwhile seen.
     membership = _locked_membership(membership_id, team)
+    _lock_team(team)
     _require_status(membership, {ACTIVE}, "This person is no longer a member.")
     blocked = why_not_removable(actor, team, membership.user)
     if blocked:

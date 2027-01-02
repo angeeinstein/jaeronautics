@@ -10,6 +10,7 @@ of each go wrong (the last admin, a full team, the last lead).
 """
 
 import threading
+import time
 
 import pytest
 
@@ -202,3 +203,55 @@ def test_two_transfers_at_once_take_no_more_than_is_open(app):
         transferred = db.session.scalar(
             db.select(db.func.coalesce(db.func.sum(TeamPayout.amount_cents), 0)).where(TeamPayout.team_id == team_id))
         assert transferred <= 2500, f"round {round_}: {transferred} cents transferred of 2500 ({outcomes})"
+
+
+def test_somebody_made_lead_at_that_moment_is_not_removed(app):
+    """A check that reads the team's roles: loaded before the lock (the actor's own permissions
+    load them), they must be read again after it."""
+    from aeronautics_members.db_models import TeamMemberPermission
+
+    teams.save_team_settings(None, enabled=True, label_singular="", label_plural="")
+    admin = _staff("appointer@example.org", "superadmin")
+    db.session.commit()
+    _warm_notifications()
+    for round_ in range(ROUNDS):
+        team = _team(f"Appoint {round_}")
+        remover = _association_member(f"ben{round_}@example.com")
+        _in_team(remover, team)
+        for permission in (teams.TeamPermission.VIEW_MEMBERS, teams.TeamPermission.REMOVE_MEMBERS):
+            db.session.add(TeamMemberPermission(team_id=team.id, user_id=remover.id, permission=permission,
+                                                granted=True))
+        person = _association_member(f"x{round_}@example.com")
+        _in_team(person, team)
+        db.session.commit()
+        team_id, remover_id, person_id, admin_id = team.id, remover.id, person.id, admin.id
+        membership_id = db.session.scalars(
+            db.select(TeamMembership.id).filter_by(team_id=team_id, user_id=person_id)).one()
+
+        appointing = threading.Event()
+
+        def appoint(ready):
+            here = db.session.get(Team, team_id)
+            actor = db.session.get(User, admin_id)
+            ready.wait()
+            teams.grant_team_role(actor, here, db.session.get(User, person_id), teams.ROLE_LEAD)
+            appointing.set()  # holding the team's lock until this commits
+            time.sleep(0.3)
+
+        def remove(ready):
+            here = db.session.get(Team, team_id)
+            actor = db.session.get(User, remover_id)
+            teams.can_in_team(actor, here, teams.TeamPermission.REMOVE_MEMBERS)  # loads the roles
+            ready.wait()
+            appointing.wait(10)
+            teams.remove(actor, here, membership_id, "race")
+
+        outcomes = _at_once(app, appoint, remove)
+        assert not _unexpected(outcomes), outcomes
+        db.session.rollback()
+        ended = db.session.get(TeamMembership, membership_id).status == teams.ENDED
+        lead = db.session.scalar(db.select(db.func.count()).select_from(TeamRole).where(
+            TeamRole.team_id == team_id, TeamRole.user_id == person_id, TeamRole.role == teams.ROLE_LEAD))
+        # Appointed first: the removal, waiting for the team's lock, sees a lead and refuses.
+        assert lead and not ended, f"round {round_}: a lead removed by Remove members ({outcomes})"
+        assert isinstance(outcomes[1], ConflictError), outcomes
