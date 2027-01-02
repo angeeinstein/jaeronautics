@@ -110,6 +110,10 @@ export function ConfirmButton({
       // A page's own look while idle; armed, always the filled red one, so it is seen to be armed.
       variant={phase === 'idle' ? (variant ?? 'outline') : 'filled'}
       onClick={click}
+      onKeyDown={(event) => {
+        // A held key repeats: only a fresh press counts, or holding Enter would confirm.
+        if (event.repeat) event.preventDefault();
+      }}
       onBlur={disarm}
       aria-live="polite"
       // Not the disabled attribute: a disabled button loses the focus, and losing it disarms.

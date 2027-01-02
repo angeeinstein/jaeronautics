@@ -91,6 +91,19 @@ describe('the moment it takes no click', () => {
     expect(onConfirm).not.toHaveBeenCalled();
   });
 
+  it('a held key does not confirm: its repeats are not clicks', () => {
+    erase();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Erase' }));
+    wait(600);
+    const button = screen.getByRole('button', { name: /^Yes, erase/ });
+    const repeat = fireEvent.keyDown(button, { key: 'Enter', repeat: true });
+    const fresh = fireEvent.keyDown(button, { key: 'Enter' });
+
+    expect(repeat).toBe(false); // default prevented: no click from it
+    expect(fresh).toBe(true);
+  });
+
   it('shows the wait as a fill across the button', () => {
     erase('careful');
 
