@@ -1716,8 +1716,9 @@ def _payment_step(membership, now):
 
 def approve(actor, team, membership_id):
     """Accept an applicant. They become a member once the payment step is settled."""
-    _lock_team(team)
+    # The membership, then the team: the order remove() and a payment's webhook take them.
     membership = _locked_membership(membership_id, team)
+    _lock_team(team)
     _require_status(membership, {APPLIED, INVITED}, "This application has already been decided.")
     if is_full(team):
         raise ConflictError("The team is full.", code="team_full")

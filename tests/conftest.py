@@ -11,6 +11,8 @@ the process environment at import time. For tests we:
 """
 
 import os
+import re
+from urllib.parse import urlsplit
 import sys
 from pathlib import Path
 
@@ -83,8 +85,9 @@ def _test_database_url():
     if worker and "{worker}" not in url:
         raise RuntimeError('TEST_DATABASE_URL with pytest -n needs "{worker}" in the database name: one each.')
     url = url.replace("{worker}", worker or "main")
-    name = url.rsplit("/", 1)[-1].split("?", 1)[0].lower()
-    if "test" not in name and "race" not in name:
+    name = urlsplit(url).path.rsplit("/", 1)[-1].lower()
+    # A word of its own in the name -- test_gw0, portal_race, races -- not "latest".
+    if not re.search(r"(^|[_-])(tests?|races?)([_-]|$)", name):
         raise RuntimeError(f'TEST_DATABASE_URL: "{name}" does not look like a test database, and the tests empty it.')
     return url
 
