@@ -107,7 +107,9 @@ team, the last lead and two transfers against what is open, and is skipped on
 SQLite. The portal connects to MariaDB with READ COMMITTED (`app.py`):
 under MariaDB's own REPEATABLE READ a check made after waiting for a lock
 read the state from before the other request -- each of those races went
-wrong in the first round. A handful of other tests are written for SQLite
+wrong in the first round. (A MariaDB of one's own, not the one the installer
+sets up, must not log in `binlog_format=STATEMENT`: it refuses writes under
+READ COMMITTED. MariaDB's default, MIXED, is fine.) A handful of other tests are written for SQLite
 (`PRAGMA`, microseconds in times) and fail on MariaDB whatever the setting.
 
 ```sh
