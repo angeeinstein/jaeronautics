@@ -119,7 +119,7 @@ class TestALinkWhereThePortalWrites:
 
 def test_the_installers_copy_of_itself_is_in_a_private_directory():
     text = INSTALLER.read_text(encoding="utf-8")
-    assert 'BOOTSTRAP_PARENT="${BOOTSTRAP_PARENT:-/var/lib/${APP_NAME}/installer}"' in text
+    assert 'BOOTSTRAP_PARENT="/var/lib/${APP_NAME}/installer"' in text  # not from the environment
     # The old fixed path is only ever removed (a copy an older installer left), never made.
     assert 'BOOTSTRAP_DIR="/tmp' not in text
     assert text.count("/tmp/${APP_NAME}-installer-bootstrap") == 1
@@ -213,7 +213,7 @@ class TestReviewRound:
         script = ('detect_package_manager(){ :; }; bootstrap_packages(){ :; }; install_packages(){ :; }; '
                   'fall_back_from_gone_branch(){ :; }; INSTALL_DIR=/nowhere; bootstrap_self_update')
 
-        result = run(lib, bin_dir, script, BOOTSTRAP_PARENT=str(link))
+        result = run(lib, bin_dir, f'BOOTSTRAP_PARENT="{link}"; {script}')
 
         assert result.returncode == 1 and "is a link" in result.stdout
         assert oct(target.stat().st_mode & 0o777) != "0o700"  # its target untouched
@@ -225,7 +225,7 @@ class TestReviewRound:
         script = ('detect_package_manager(){ :; }; bootstrap_packages(){ :; }; install_packages(){ :; }; '
                   'fall_back_from_gone_branch(){ :; }; INSTALL_DIR=/nowhere; bootstrap_self_update')
 
-        result = run(lib, bin_dir, script, BOOTSTRAP_PARENT=str(parent))
+        result = run(lib, bin_dir, f'BOOTSTRAP_PARENT="{parent}"; {script}')
 
         assert result.returncode == 1 and "mode 700" in result.stdout
 
@@ -242,7 +242,7 @@ class TestReviewRound:
         (bin_dir / "sleep").write_text("#!/usr/bin/env bash\n")
         (bin_dir / "sleep").chmod(0o755)
 
-        result = run(lib, bin_dir, "MODE=update; wait_for_ci o/r " + "a" * 40 + "; echo WENT-ON")
+        result = run(lib, bin_dir, "INSTALLATION_EXISTS=1; wait_for_ci o/r " + "a" * 40 + "; echo WENT-ON")
 
         assert result.returncode == 0 and "WENT-ON" in result.stdout, result.stdout
 
@@ -252,7 +252,7 @@ class TestReviewRound:
         (bin_dir / "sleep").write_text("#!/usr/bin/env bash\n")
         (bin_dir / "sleep").chmod(0o755)
 
-        result = run(lib, bin_dir, "MODE=update; wait_for_ci o/r " + "a" * 40 + "; echo WENT-ON")
+        result = run(lib, bin_dir, "INSTALLATION_EXISTS=1; wait_for_ci o/r " + "a" * 40 + "; echo WENT-ON")
 
         assert result.returncode == 1 and "WENT-ON" not in result.stdout
 
@@ -260,7 +260,7 @@ class TestReviewRound:
         (bin_dir / "curl").write_text("#!/usr/bin/env bash\nexit 22\n")
         (bin_dir / "curl").chmod(0o755)
 
-        result = run(lib, bin_dir, "MODE=install; wait_for_ci o/r " + "a" * 40 + "; echo WENT-ON")
+        result = run(lib, bin_dir, "INSTALLATION_EXISTS=0; wait_for_ci o/r " + "a" * 40 + "; echo WENT-ON")
 
         assert "WENT-ON" in result.stdout and "a fresh install goes on" in result.stdout
 
@@ -271,3 +271,58 @@ class TestReviewRound:
         copy = body.index('keep_database_copy "before-uninstall"')
         assert body.index("confirm_uninstall") < copy < body.index("systemctl disable")
         assert copy < body.index("rm -rf") and copy < body.index("certbot delete")
+
+
+class TestSecondOpinion:
+    def test_an_apostrophe_inside_a_value_is_no_quote(self, lib, bin_dir, tmp_path):
+        env = tmp_path / ".env"
+        env.write_text("DB_PASSWORD=ab'cd\nMAIL_FROM=a@b\nSENTRY=x # it's\nSECRET_KEY=old\nEXTRA=it's\nCUSTOM=1\n")
+
+        result = run(lib, bin_dir, TestTheEnvironmentFile.SCRIPT, ENVF=str(env))
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        text = env.read_text()
+        kept = text.split("# Kept from before", 1)[1]
+        for line in ("MAIL_FROM=a@b", "SENTRY=x # it's", "EXTRA=it's", "CUSTOM=1"):
+            assert line in kept
+        assert "SECRET_KEY=old" not in text and "ab'cd" not in text
+
+    def test_a_question_that_fails_counts_as_the_database_being_there(self, lib, bin_dir, tmp_path):
+        (bin_dir / "mariadb").write_text("#!/usr/bin/env bash\nexit 1\n")
+        (bin_dir / "mariadb").chmod(0o755)
+
+        result = run(lib, bin_dir, "DB_NAME=portal; local_database_exists && echo THERE || echo GONE")
+
+        assert "THERE" in result.stdout
+
+    def test_an_answer_with_no_row_says_it_is_gone(self, lib, bin_dir, tmp_path):
+        (bin_dir / "mariadb").write_text("#!/usr/bin/env bash\nexit 0\n")
+        (bin_dir / "mariadb").chmod(0o755)
+
+        result = run(lib, bin_dir, "DB_NAME=portal; local_database_exists && echo THERE || echo GONE")
+
+        assert "GONE" in result.stdout
+
+    def test_mode_install_over_a_running_portal_is_no_fresh_install(self, lib, bin_dir, tmp_path):
+        (bin_dir / "curl").write_text("#!/usr/bin/env bash\nexit 22\n")
+        (bin_dir / "curl").chmod(0o755)
+        (bin_dir / "sleep").write_text("#!/usr/bin/env bash\n")
+        (bin_dir / "sleep").chmod(0o755)
+
+        result = run(lib, bin_dir, "MODE=install; INSTALLATION_EXISTS=1; wait_for_ci o/r " + "a" * 40 + "; echo WENT-ON")
+
+        assert result.returncode == 1 and "WENT-ON" not in result.stdout
+
+    def test_an_admins_link_at_storage_is_left_alone(self, lib, bin_dir, tmp_path):
+        disk = tmp_path / "other-disk"
+        (disk / "forum_avatar_staging").mkdir(parents=True)
+        (disk / "uploads.txt").write_text("kept")
+        install = tmp_path / "install"
+        install.mkdir()
+        (install / "storage").symlink_to(disk)
+
+        result = run(lib, bin_dir, f'INSTALL_DIR="{install}"; APP_USER=portal; APP_GROUP=portal; ensure_writable_directories')
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert (install / "storage").is_symlink() and (disk / "uploads.txt").read_text() == "kept"
+        assert "left as it is" in result.stdout

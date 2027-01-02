@@ -19,7 +19,7 @@ BACKUP_DIR="/var/backups/${APP_NAME}"
 # The installer's copy of itself goes in a directory of its own, made anew for
 # each run under this one, which only root can reach: a fixed path in /tmp
 # let another account put its own install.sh there first, for root to run.
-BOOTSTRAP_PARENT="${BOOTSTRAP_PARENT:-/var/lib/${APP_NAME}/installer}"
+BOOTSTRAP_PARENT="/var/lib/${APP_NAME}/installer"
 BOOTSTRAP_DIR="${BOOTSTRAP_COPY_DIR:-}"
 RUNTIME_BACKUP_KEEP="${RUNTIME_BACKUP_KEEP:-3}"
 
@@ -1666,7 +1666,14 @@ ensure_repo_present() {
 # which never showed up in testing, because every install until then was an
 # update over a tree where the running application had already made it.
 ensure_writable_directories() {
-    portal_directory "${INSTALL_DIR}/storage"
+    # storage/ itself sits in the program folder, not somewhere the portal
+    # writes: a link there is an admin's (to another disk, say) and is left as
+    # it is -- its owner is theirs to set.
+    if [[ -L "${INSTALL_DIR}/storage" ]]; then
+        info "${INSTALL_DIR}/storage is a link ($(readlink "${INSTALL_DIR}/storage")); left as it is."
+    else
+        install -d -o "${APP_USER}" -g "${APP_GROUP}" -m 0750 "${INSTALL_DIR}/storage"
+    fi
     portal_directory "${INSTALL_DIR}/storage/forum_avatar_staging"
 }
 
@@ -1884,7 +1891,8 @@ wait_for_ci() {
             unknown)
                 # A fresh install has no running portal to protect, and a
                 # stopped one cannot simply be started again: it goes on.
-                if [[ "${MODE}" == "install" ]]; then
+                # (By whether a portal is installed, not by --mode install.)
+                if [[ "${INSTALLATION_EXISTS:-0}" != "1" ]]; then
                     warn "Could not ask GitHub whether CI passed for ${sha:0:8}; a fresh install goes on."
                     return 0
                 fi
@@ -1897,7 +1905,7 @@ wait_for_ci() {
             none)
                 # A push only just made has no run for a moment.
                 if (( waited >= 180 )); then
-                    if [[ "${MODE}" == "install" ]]; then
+                    if [[ "${INSTALLATION_EXISTS:-0}" != "1" ]]; then
                         warn "CI has not run for ${sha:0:8} (${runs}); a fresh install goes on."
                         return 0
                     fi
@@ -2305,32 +2313,41 @@ path, managed = sys.argv[1], set(sys.argv[2:])
 start = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
 
 
-def still_open(text, quote):
-    """The quote open at the end of ``text``, given the one open at its start."""
+def closes(text, quote):
+    """Whether ``text`` holds the quote that ends a value opened with ``quote``."""
     escaped = False
     for char in text:
         if escaped:
             escaped = False
         elif quote == '"' and char == "\\":
             escaped = True
-        elif quote is None and char in "'\"":
-            quote = char
         elif char == quote:
-            quote = None
-    return quote
+            return True
+    return False
 
 
-raw = open(path, "rb").read().decode("utf-8", "surrogateescape")
+def opens(value):
+    """The quote a value is opened with and not closed on its line, or None. As the readers
+    of .env (python-dotenv, bash) see it: a quote counts only at the start of the value --
+    an apostrophe inside an unquoted one (it's, ab'cd) is just a character."""
+    value = value.lstrip()
+    if value[:1] in ("'", '"') and not closes(value[1:], value[0]):
+        return value[0]
+    return None
+
+
+with open(path, "rb") as source:
+    raw = source.read().decode("utf-8", "surrogateescape")
 keep, quote = False, None
-for line in raw.splitlines():
+for line in raw.split("\n"):
     if quote is None:
         found = start.match(line)
         if not found:
             continue
         keep = found.group(1) not in managed
-        quote = still_open(found.group(2), None)
-    else:
-        quote = still_open(line, quote)
+        quote = opens(found.group(2))
+    elif closes(line, quote):
+        quote = None
     if keep:
         sys.stdout.buffer.write(line.encode("utf-8", "surrogateescape") + b"\n")
 PY
@@ -4294,8 +4311,13 @@ local_database_exists() {
     local name="${DB_NAME:-${DEFAULT_DB_NAME:-}}" client
     [[ "${name}" =~ ^[A-Za-z0-9_]+$ ]] || return 0
     client="$(db_client 2>/dev/null)" || return 0
-    [[ -n "$("${client}" --protocol=socket -u root -N -e \
-        "SELECT 1 FROM information_schema.schemata WHERE schema_name = '${name}'" 2>/dev/null)" ]]
+    local found
+    # Only a question that was answered, with no row, says it is gone: one
+    # that failed (the server down, the login refused) counts as "there", so
+    # the copy is tried -- and stops the uninstall if it fails.
+    found="$("${client}" --protocol=socket -u root -N -e \
+        "SELECT 1 FROM information_schema.schemata WHERE schema_name = '${name}'" 2>/dev/null)" || return 0
+    [[ -n "${found}" ]]
 }
 
 uses_local_database() {
@@ -4329,9 +4351,13 @@ uninstall_everything() {
     fi
     confirm_uninstall
     # The copy first, before anything is removed: one that fails then stops an
-    # uninstall that has changed nothing.
-    if uses_local_database && local_database_exists; then
-        keep_database_copy "before-uninstall"
+    # uninstall that has changed nothing. MariaDB running for it, as for the drop.
+    if uses_local_database; then
+        detect_db_service_name
+        ensure_systemd_service "${DB_SERVICE_NAME}"
+        if local_database_exists; then
+            keep_database_copy "before-uninstall"
+        fi
     fi
 
     if [[ -f "${BILLING_RECONCILE_TIMER_FILE}" ]]; then
