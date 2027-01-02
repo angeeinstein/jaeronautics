@@ -234,6 +234,10 @@ function OwnerPanel({ owner, remoteFrom, today }: { owner: Owner; remoteFrom: st
         remoteFrom={remoteFrom}
         today={today}
         stay={changing ?? undefined}
+        onSaved={(day) => {
+          // To the month it went to: on the first of a month, "yesterday" is in the one before.
+          setMonth(day.slice(0, 7));
+        }}
       />
     </Panel>
   );

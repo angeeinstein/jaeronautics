@@ -646,7 +646,13 @@ def seed(app, app_module, subscriptions):
     workshop, _key = devices_service.add(admin_user, name="Workshop", type="attendance", owner=rocket,
                                          place="Workshop")
     clubroom, _key = devices_service.add(admin_user, name="Club room", type="attendance", place="Club room")
-    morning = now.replace(hour=7, minute=12, second=41, microsecond=0)
+    from aeronautics_members.services import attendance
+
+    # 08:12 Vienna time on the current attendance day -- not on today's UTC date, which turns at
+    # 01:00 or 02:00 Vienna time while the attendance day turns at 03:15: in between, the stays
+    # were a day ahead of the portal's day, on the 2nd of a month in the month after "yesterday".
+    morning = (attendance.day_start(attendance.day_of(now)) + timedelta(hours=4, minutes=57, seconds=41)
+               ).replace(tzinfo=timezone.utc)
 
     def stay(user, team, days, hours, minutes=0, *, at=hangar, out=workshop, closed=False, corrected=False,
              open_=False):
@@ -670,8 +676,6 @@ def seed(app, app_module, subscriptions):
     stay(carla, rocket, 2, 4, 12, at=workshop, out=hangar)
     stay(carla, rocket, 4, 1, 50)
     # Checked in today, never before the day began: the night would close it.
-    from aeronautics_members.services import attendance
-
     since = max(now - timedelta(hours=2),
                 attendance.day_start(attendance.local(now).date()).replace(tzinfo=timezone.utc) + timedelta(minutes=1))
     db.session.add(AttendanceStay(user_id=carla.id, team_id=rocket.id, started_at=since, in_device_id=workshop.id,
