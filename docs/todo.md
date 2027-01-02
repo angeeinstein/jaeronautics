@@ -156,6 +156,21 @@ On `claude/security-fixes-2`. Agreed with the maintainer:
     (System health, an email to the admins).
 - **Why:** a lost or broken server should not cost more than a day.
 
+### Team money: correct or delete a recorded transfer
+
+- **Added:** 2027-01-02 (the maintainer: "something that we should fix",
+  put on the list rather than into the hardening batch)
+- **What:** a transfer to a team, once recorded (`services/team_money.py`,
+  `record_payout`: amount, date, reference, the team's bank account then),
+  can be neither corrected nor deleted. A typo (150 € for 15 €) stays, and
+  the team's *open* amount (collected minus transferred) is wrong for good.
+- **Proposal:** correct amount, date and reference; delete with a reason.
+  Only for whoever may record transfers; each with an audit log entry (old
+  and new values), so the history stays traceable. A correction must still
+  not take more than is open (under the team's lock, as recording does).
+- **Where:** the team's money page (*Teams › manage › Money*) and the
+  admin's view of it.
+
 ### Team fee by SEPA that clears after the team membership ended: check once
 
 - **Added:** 2026-12-29
