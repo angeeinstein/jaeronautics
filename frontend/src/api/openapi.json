@@ -19382,6 +19382,18 @@
             "default": null,
             "title": "Picture Url"
           },
+          "remove_blocked": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Remove Blocked"
+          },
           "user_id": {
             "title": "User Id",
             "type": "integer"

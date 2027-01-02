@@ -1742,6 +1742,21 @@ def reject(actor, team, membership_id):
     return membership
 
 
+def why_not_removable(actor, team, user):
+    """Why ``actor`` may not remove ``user`` from the team, or None.
+
+    A lead never by *Remove members*: ending the membership would take the role with it, and
+    could leave the team without a lead -- they are dismissed as lead first, which has its own
+    permission and guards the last lead. And nobody who holds more in the team than ``actor``
+    (docs/permissions-plan.md, decision 8). Without an actor (the system) only the first.
+    """
+    if any(team_role.user_id == user.id and team_role.role == ROLE_LEAD for team_role in team.roles):
+        return "This is a lead of the team. Dismiss them as lead first."
+    if actor is not None and not set(own_team_permissions(user, team)) <= team_permissions(actor, team):
+        return "They hold more in this team than you do, so you cannot remove them."
+    return None
+
+
 def remove(actor, team, membership_id, reason):
     """End somebody's team membership now, with a reason for the record.
 
@@ -1751,8 +1766,13 @@ def remove(actor, team, membership_id, reason):
     reason = (reason or "").strip()
     if not reason:
         raise ValidationError("Give a reason; it stays in the record.", code="team_removal_reason_missing")
+    # Under the team's lock, like the role changes: a lead appointed meanwhile is seen.
+    _lock_team(team)
     membership = _locked_membership(membership_id, team)
     _require_status(membership, {ACTIVE}, "This person is no longer a member.")
+    blocked = why_not_removable(actor, team, membership.user)
+    if blocked:
+        raise ConflictError(blocked, code="team_remove_not_allowed")
     _stop_charging(membership, "removed by a lead")
     membership.status = ENDED
     membership.ended_at = get_now_utc()

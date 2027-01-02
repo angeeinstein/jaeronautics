@@ -148,7 +148,12 @@ function Now({ person, personKey }: { person: Person; personKey: readonly unknow
             </Text>
           </>
         ) : null}
-        {now.status === 'active' && person.may_remove ? (
+        {now.status === 'active' && person.may_remove && person.remove_blocked ? (
+          <Text size="sm" c="dimmed">
+            {person.remove_blocked}
+          </Text>
+        ) : null}
+        {now.status === 'active' && person.may_remove && !person.remove_blocked ? (
           <Stack gap="xs">
             <TextInput
               label="Remove from the team"

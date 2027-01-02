@@ -11,7 +11,7 @@ import pytest
 from api_helpers import send
 from conftest import db
 from aeronautics_members.db_models import AuditLog, TeamMemberPermission
-from aeronautics_members.services import teams
+from aeronautics_members.services import ConflictError, teams
 from test_teams_flow import _led, _login, _person, switched_on  # noqa: F401
 from test_teams_foundation import _in_team
 
@@ -273,3 +273,80 @@ class TestTheFrame:
 
         assert frame.status_code == 200 and set(frame.get_json()["permissions"]) == {P.EDIT_PRICES, P.DEVICES}
         assert client.get(API).status_code == 403
+
+
+@pytest.mark.usefixtures("switched_on")
+class TestRemovingSomebodyWhoHoldsMore:
+    """*Remove members* removes members -- not a lead, and nobody who holds more in the team
+    (decision 8 of docs/permissions-plan.md). A lead is dismissed as lead first."""
+
+    def _remover(self, team):
+        ben = _member(team, "ben@example.com", "Ben")
+        for permission in (P.VIEW_MEMBERS, P.REMOVE_MEMBERS):
+            db.session.add(TeamMemberPermission(team_id=team.id, user_id=ben.id, permission=permission, granted=True))
+        db.session.commit()
+        return ben
+
+    def _membership(self, team, user):
+        from aeronautics_members.db_models import TeamMembership
+        return db.session.scalars(db.select(TeamMembership).filter_by(team_id=team.id, user_id=user.id)).one()
+
+    def test_not_a_lead(self, app):
+        team, lead = _led()
+        ben = self._remover(team)
+
+        with pytest.raises(ConflictError, match="Dismiss them as lead first"):
+            teams.remove(ben, team, self._membership(team, lead).id, "Gone.")
+        db.session.rollback()
+        assert self._membership(team, lead).status == teams.ACTIVE
+
+    def test_not_even_by_another_lead_in_one_step(self, app):
+        team, lead = _led()
+        other = _member(team, "olga@example.com", "Olga")
+        teams.grant_team_role(None, team, other, teams.ROLE_LEAD)
+        db.session.commit()
+
+        with pytest.raises(ConflictError, match="Dismiss them as lead first"):
+            teams.remove(lead, team, self._membership(team, other).id, "Gone.")
+        db.session.rollback()
+
+        teams.dismiss_lead(lead, team, other.id)
+        teams.remove(lead, team, self._membership(team, other).id, "Gone.")
+        db.session.commit()
+        assert self._membership(team, other).status == teams.ENDED
+
+    def test_not_a_treasurer_by_somebody_holding_less(self, app):
+        team, lead = _led()
+        ben = self._remover(team)
+        tim = _member(team, "tim@example.com", "Tim")
+        teams.grant_team_role(None, team, tim, teams.ROLE_TREASURER)
+        db.session.commit()
+
+        with pytest.raises(ConflictError, match="hold more in this team than you do"):
+            teams.remove(ben, team, self._membership(team, tim).id, "Gone.")
+        db.session.rollback()
+        # A lead holds as much, and may.
+        teams.remove(lead, team, self._membership(team, tim).id, "Gone.")
+        db.session.commit()
+        assert self._membership(team, tim).status == teams.ENDED
+
+    def test_a_plain_member_still_can_be(self, app):
+        team, _lead = _led()
+        ben = self._remover(team)
+        anna = _member(team)
+
+        teams.remove(ben, team, self._membership(team, anna).id, "Never came.")
+        db.session.commit()
+        assert self._membership(team, anna).status == teams.ENDED
+
+    def test_the_person_page_says_why_instead_of_the_button(self, app, client):
+        team, lead = _led()
+        ben = self._remover(team)
+        _login(client, ben.id)
+
+        page = client.get(f"{API}/people/{lead.id}").get_json()
+        assert page["may_remove"] is True
+        assert page["remove_blocked"] == "This is a lead of the team. Dismiss them as lead first."
+
+        refused = client.post(f"{API}/memberships/{self._membership(team, lead).id}/remove", json={"reason": "Gone."})
+        assert refused.status_code == 409

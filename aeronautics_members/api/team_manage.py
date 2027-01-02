@@ -289,6 +289,8 @@ class TeamPersonOut(Model):
     notes: list[TeamNoteOut]
     may_review: bool
     may_remove: bool
+    #: Why this person cannot be removed by the one looking (a lead, or holds more), or None.
+    remove_blocked: str | None = None
     may_write_notes: bool
     #: Their permissions in the team, for whoever may change them; None otherwise.
     permissions: list[TeamPermissionRowOut] | None = None
@@ -327,6 +329,8 @@ def _person_out(team, user_id):
                for note in teams_service.notes_about(team, person)],
         may_review=teams_service.can_in_team(current_user, team, P.REVIEW_APPLICATIONS),
         may_remove=teams_service.can_in_team(current_user, team, P.REMOVE_MEMBERS),
+        remove_blocked=(teams_service.why_not_removable(current_user, team, person)
+                        if teams_service.can_in_team(current_user, team, P.REMOVE_MEMBERS) else None),
         may_write_notes=teams_service.can_in_team(current_user, team, P.WRITE_NOTES),
         permissions=_permission_options(team, person),
     )
