@@ -61,6 +61,35 @@ phone).
   renewal Stripe is retrying now reads "Payment being retried" instead of
   "Does not renew".
 
+### Hardening, second batch (agreed 2027-01-02, being built)
+
+On `claude/security-fixes-2`. Agreed with the maintainer:
+
+- **Database isolation:** the connection to MariaDB uses READ COMMITTED, so
+  a check made after taking a lock sees what was committed meanwhile (the
+  last administrator, a team's free places, a lead dismissed, a transfer
+  against what is open). Proven before and after on a local MariaDB.
+- **Removing a lead:** *Remove members* refuses a lead of the team --
+  "dismiss them as lead first"; always two steps, also for someone holding
+  both permissions.
+- **The two-step confirm button:** after arming it takes no click for a
+  while, **scaled to the weight of the action** (the maintainer: quick for
+  what one does often, "for things that you only do a few times, like
+  sending out an invitation to the General Assembly or deleting a user
+  account ... it really doesn't matter" if it takes longer). Three levels,
+  e.g. about 0.6 s (everyday, one's own things), about 2 s (another person
+  or money), about 5 s (erasing an account, publishing a legal text, a
+  mailing to more than a handful). Disarming scales with it; the button
+  shows when it is ready (a fill across it; none when the device asks for
+  less motion).
+- **Rollback and automatic undo:** the front end installed is the one of
+  the version being installed (cache first, then CI's build of that
+  version, else built on the server); the installer's test drives the real
+  step.
+- With it: the Company / Year group rows below, and the items explained to
+  the maintainer before building (focus, the 00:00-03:15 test, the page
+  after "billing gone").
+
 ### Joining: focus on a refused programme and on the terms box
 
 - **Added:** 2027-01-02 (a second opinion on the Mantine 9.9.1 fix in #105)
