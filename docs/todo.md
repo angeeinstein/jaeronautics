@@ -93,6 +93,20 @@ phone).
   entry missing from their own list) -- then it is a bug of the page, not
   only of the test.
 
+### Admin › Account › Membership: no empty "Company" for kinds without one
+
+- **Added:** 2027-01-02 (the maintainer, on the live site: a student's tab
+  shows "Company –", which "doesn't make sense for a student membership
+  type")
+- **What:** `frontend/src/pages/admin/account/MembershipTab.tsx` always lists
+  *Year group* and *Company* (`membership.year_group`,
+  `membership.company_name`). Show each only where it applies: when the
+  member's kind asks for it (the kinds' `company_name` / `year_group`
+  settings, the same the join form uses) or when a value is stored (a
+  member who changed kind keeps it visible).
+- **Decided:** a student has no company in this portal; the kinds decide,
+  nothing specific to this association.
+
 ### Team fee by SEPA that clears after the team membership ended: check once
 
 - **Added:** 2026-12-29
