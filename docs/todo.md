@@ -49,34 +49,21 @@ phone).
 
 ## Open
 
-### Hardening, second batch (agreed 2027-01-02, being built)
+### Installer: an update keeps what the installer does not write (the test-server flag)
 
-On `claude/security-fixes-2`. Agreed with the maintainer:
-
-- **Database isolation:** the connection to MariaDB uses READ COMMITTED, so
-  a check made after taking a lock sees what was committed meanwhile (the
-  last administrator, a team's free places, a lead dismissed, a transfer
-  against what is open). Proven before and after on a local MariaDB.
-- **Removing a lead:** *Remove members* refuses a lead of the team --
-  "dismiss them as lead first"; always two steps, also for someone holding
-  both permissions.
-- **The two-step confirm button:** after arming it takes no click for a
-  while, **scaled to the weight of the action** (the maintainer: quick for
-  what one does often, "for things that you only do a few times, like
-  sending out an invitation to the General Assembly or deleting a user
-  account ... it really doesn't matter" if it takes longer). Three levels,
-  e.g. about 0.6 s (everyday, one's own things), about 2 s (another person
-  or money), about 5 s (erasing an account, publishing a legal text, a
-  mailing to more than a handful). Disarming scales with it; the button
-  shows when it is ready (a fill across it; none when the device asks for
-  less motion).
-- **Rollback and automatic undo:** the front end installed is the one of
-  the version being installed (cache first, then CI's build of that
-  version, else built on the server); the installer's test drives the real
-  step.
-- With it: the Company / Year group rows below, and the items explained to
-  the maintainer before building (focus, the 00:00-03:15 test, the page
-  after "billing gone").
+- **Added:** 2027-01-02 (the maintainer: the test server's red bar and the
+  note in its emails "apparently went missing at some point")
+- **What:** `write_env_file` in `install.sh` rewrites `.env` with its 16
+  fixed keys on every update and drops every other line -- `TEST_SERVER=1`
+  (the bar on every page, the note in every email, the error pages), and
+  any other key set by hand (`MEMBERSHIP_TIMEZONE`, extra hosts, ...). The
+  November audit noted it (installer, low). The portal still reads
+  `TEST_SERVER` (`config.py`); it just never sees it after an update.
+- **Fix (proposed, batch 3):** keep every line whose key the installer does
+  not write, in a section of its own ("kept from before"), quoted as it was.
+  A test: an update with `TEST_SERVER=1` in `.env` keeps it.
+- **Until then:** on the test server, add `TEST_SERVER=1` to `.env` again
+  and restart the portal after each update.
 
 ### Automatic backups (near future, not yet scheduled)
 
