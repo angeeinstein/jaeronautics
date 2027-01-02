@@ -79,7 +79,11 @@ def app(tmp_path):
     frontend = tmp_path / "frontend-build"
     frontend.mkdir()
     (frontend / "index.html").write_text(STUB_FRONTEND_INDEX)
-    os.environ["DATABASE_URL"] = f"sqlite:///{db_file}"
+    # TEST_DATABASE_URL runs the tests on another database -- the race tests need MariaDB
+    # (tests/test_races_mariadb.py): an empty database, emptied again after each test.
+    # With pytest -n, each worker its own: "{worker}" in the address becomes gw0, gw1, ...
+    os.environ["DATABASE_URL"] = (os.environ.get("TEST_DATABASE_URL", "").replace(
+        "{worker}", os.environ.get("PYTEST_XDIST_WORKER", "main")) or f"sqlite:///{db_file}")
     application = app_module.create_app(
         config_overrides={
             "TESTING": True,

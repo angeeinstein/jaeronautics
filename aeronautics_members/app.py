@@ -1158,6 +1158,16 @@ def create_app(config_overrides=None):
 
     if config_overrides:
         app.config.update(config_overrides)
+    if str(app.config["SQLALCHEMY_DATABASE_URI"]).startswith(("mysql", "mariadb")):
+        # READ COMMITTED, not MariaDB's REPEATABLE READ: there a transaction reads from a snapshot
+        # taken at its first read, so a check made after waiting for a lock (services/locking.py)
+        # still saw the state from before the other request committed -- two super admins could
+        # switch each other off, a full team take two more (tests/test_races_mariadb.py). Each
+        # statement now sees what is committed when it runs. Decided on the address in the end,
+        # after any override: SQLite knows no such level.
+        engine_options = dict(app.config.get("SQLALCHEMY_ENGINE_OPTIONS") or {})
+        engine_options.setdefault("isolation_level", "READ COMMITTED")
+        app.config["SQLALCHEMY_ENGINE_OPTIONS"] = engine_options
 
     db.init_app(app)
     # Anchor the migrations directory to the repo root so Alembic commands work
