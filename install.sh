@@ -1425,7 +1425,9 @@ roll_back_installation() {
     # nginx configuration all match the code that is about to run.
     ensure_writable_directories
     ensure_virtualenv
+    FRONTEND_GOING_BACK=1
     install_frontend
+    FRONTEND_GOING_BACK=0
     render_service_file
     render_billing_reconcile_timer_files
     render_notifications_timer_files
@@ -1715,6 +1717,8 @@ FRONTEND_CACHE_DIR="/var/cache/${APP_NAME}/frontend"
 FRONTEND_CACHE_KEEP=3
 BUILD_LOCALLY="${BUILD_LOCALLY:-0}"
 FRONTEND_PREPARED=0
+# 1 while a rollback puts the earlier version's front end back (no CI gate).
+FRONTEND_GOING_BACK=0
 FRONTEND_TREE=""
 FRONTEND_ARCHIVE=""
 # Memory (RAM and swap) the build is given room for; measured peak 865 MB.
@@ -1904,9 +1908,16 @@ prepare_frontend() {
     # can list it ahead as one still to come; the revision goes on its own line.
     step "Fetching the front end built by CI"
     info "Built from ${sha:0:8}."
-    # Also the gate of an update: nothing is installed whose CI failed. For a
-    # rollback, the earlier version's -- finished long ago.
-    wait_for_ci "${slug}" "${sha}"
+    if [[ "${FRONTEND_GOING_BACK:-0}" == "1" ]]; then
+        # A version that ran here before: CI is not asked again. Its run may
+        # have failed (it was then built here), been cancelled or never run
+        # -- and stopping now would leave the rollback half done, the portal
+        # perhaps behind the maintenance page.
+        info "Going back to a version that ran here: CI is not asked again."
+    else
+        # The gate of an update: nothing is installed whose CI failed.
+        wait_for_ci "${slug}" "${sha}"
+    fi
 
     local name="frontend-${FRONTEND_TREE}.tar.gz"
     install -d -m 0755 "${FRONTEND_CACHE_DIR}"
