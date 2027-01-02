@@ -31,7 +31,7 @@ describe('the two-step confirm', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Erase' }));
     expect(onConfirm).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Yes, erase' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Yes, erase/ }));
 
     expect(onConfirm).toHaveBeenCalledOnce();
     expect(screen.getByRole('button', { name: 'Erase' })).toBeInTheDocument();
@@ -48,12 +48,12 @@ describe('the moment it takes no click', () => {
     const onConfirm = erase();
 
     fireEvent.click(screen.getByRole('button', { name: 'Erase' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Yes, erase' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Yes, erase/ }));
     expect(onConfirm).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Yes, erase' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('button', { name: /^Yes, erase/ })).toHaveAttribute('aria-disabled', 'true');
 
     wait(600);
-    fireEvent.click(screen.getByRole('button', { name: 'Yes, erase' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Yes, erase/ }));
     expect(onConfirm).toHaveBeenCalledOnce();
   });
 
@@ -66,12 +66,12 @@ describe('the moment it takes no click', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Erase' }));
     wait(readyMs - 50);
-    fireEvent.click(screen.getByRole('button', { name: 'Yes, erase' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Yes, erase/ }));
     expect(onConfirm).not.toHaveBeenCalled();
 
     wait(50);
-    expect(screen.getByRole('button', { name: 'Yes, erase' })).not.toHaveAttribute('aria-disabled');
-    fireEvent.click(screen.getByRole('button', { name: 'Yes, erase' }));
+    expect(screen.getByRole('button', { name: /^Yes, erase/ })).not.toHaveAttribute('aria-disabled');
+    fireEvent.click(screen.getByRole('button', { name: /^Yes, erase/ }));
     expect(onConfirm).toHaveBeenCalledOnce();
   });
 
@@ -84,7 +84,7 @@ describe('the moment it takes no click', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Erase' }));
     wait(afterMs - 100);
-    expect(screen.getByRole('button', { name: 'Yes, erase' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Yes, erase/ })).toBeInTheDocument();
     wait(100);
     fireEvent.click(screen.getByRole('button', { name: 'Erase' }));
 
@@ -95,7 +95,7 @@ describe('the moment it takes no click', () => {
     erase('careful');
 
     fireEvent.click(screen.getByRole('button', { name: 'Erase' }));
-    const button = screen.getByRole('button', { name: 'Yes, erase' });
+    const button = screen.getByRole('button', { name: /^Yes, erase/ });
     expect(button.querySelector('[style*="animation-duration: 2000ms"]')).not.toBeNull();
     wait(2000);
     expect(button.querySelector('[style*="animation-duration"]')).toBeNull();

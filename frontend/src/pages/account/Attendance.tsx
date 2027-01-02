@@ -149,10 +149,13 @@ function MonthTime({ stays, label, remote }: { stays: Stay[]; label: string; rem
 }
 
 function OwnerPanel({ owner, remoteFrom, today }: { owner: Owner; remoteFrom: string; today: string }) {
-  const months = [...new Set([thisMonth(), ...owner.stays.map(monthOf)])].sort().reverse();
-  const [month, setMonth] = useState(
-    months.find((item) => owner.stays.some((s) => monthOf(s) === item)) ?? thisMonth(),
-  );
+  const [shownMonth, setMonth] = useState<string | null>(null);
+  // The month just saved to is listed even before the page has read the new entry.
+  const months = [...new Set([thisMonth(), ...owner.stays.map(monthOf), ...(shownMonth ? [shownMonth] : [])])]
+    .sort()
+    .reverse();
+  const month =
+    shownMonth ?? months.find((item) => owner.stays.some((s) => monthOf(s) === item)) ?? thisMonth();
   const [adding, setAdding] = useState(false);
   const [changing, setChanging] = useState<Stay | null>(null);
   const shown = owner.stays.filter((stay) => monthOf(stay) === month);

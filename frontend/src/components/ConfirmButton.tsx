@@ -10,7 +10,7 @@
  * across the button shows when it is ready; without motion, it stays dimmed
  * until then.
  */
-import { Button, type ButtonProps } from '@mantine/core';
+import { Button, type ButtonProps, VisuallyHidden } from '@mantine/core';
 import { useReducedMotion } from '@mantine/hooks';
 import { useEffect, useRef, useState } from 'react';
 
@@ -58,6 +58,7 @@ export function ConfirmButton({
   onConfirm,
   weight = 'quick',
   className,
+  variant,
   ...rest
 }: ConfirmButtonProps) {
   const [phase, setPhase] = useState<Phase>('idle');
@@ -105,7 +106,9 @@ export function ConfirmButton({
   return (
     <Button
       color="red"
-      variant={phase === 'idle' ? 'outline' : 'filled'}
+      {...rest}
+      // A page's own look while idle; armed, always the filled red one, so it is seen to be armed.
+      variant={phase === 'idle' ? (variant ?? 'outline') : 'filled'}
       onClick={click}
       onBlur={disarm}
       aria-live="polite"
@@ -114,12 +117,15 @@ export function ConfirmButton({
       data-armed={phase === 'armed' || undefined}
       data-waiting={waiting || undefined}
       className={[classes.root, className].filter(Boolean).join(' ')}
-      {...rest}
     >
       {waiting && !reduceMotion ? (
         <span className={classes.fill} style={{ animationDuration: `${String(readyMs)}ms` }} aria-hidden />
       ) : null}
-      <span className={classes.label}>{phase === 'idle' ? children : confirmLabel}</span>
+      <span className={classes.label}>
+        {phase === 'idle' ? children : confirmLabel}
+        {/* Said while it takes no click; gone once ready, which the live region announces. */}
+        {waiting ? <VisuallyHidden> (ready in a moment)</VisuallyHidden> : null}
+      </span>
     </Button>
   );
 }
