@@ -49,6 +49,33 @@ phone).
 
 ## Open
 
+### Hardening, third batch: the installer (agreed 2027-01-02, being built)
+
+On `claude/security-fixes-3`. The maintainer: the quick, low-risk ones first,
+then the others, discussed where questions remain.
+
+- **First (being built):**
+  - `.env` keeps what the installer does not write (item below).
+  - M17: no link followed where the portal can write (`storage/...`): a link
+    there is removed, ownership never set through one.
+  - M18: the installer's copy of itself in a private directory only root
+    can reach, not a fixed path in `/tmp`.
+  - M20: an update by hand stops when CI's result cannot be had (GitHub out
+    of reach, no run after three minutes) and says why; installing anyway
+    takes an explicit option (`--without-ci`).
+  - M21: uninstall asks for the domain typed and dumps the database to
+    `/var/backups/jaeronautics` before dropping it; a restore dumps the
+    current database first.
+- **Then, after a discussion:**
+  - M19: the program folder owned by root, the portal writing only
+    `storage/` (test carefully: install, update, rollback, restore).
+  - M22: after an update that changed the database, going back only
+    together with the database from before it (what was entered since is
+    lost, said plainly).
+  - M23: signed build attestations (Sigstore, through GitHub: no keys of our
+    own); the installer accepts a front end only from CI on the branch it
+    follows. Open: `gh` on the server or another verifier.
+
 ### Installer: an update keeps what the installer does not write (the test-server flag)
 
 - **Added:** 2027-01-02 (the maintainer: the test server's red bar and the
