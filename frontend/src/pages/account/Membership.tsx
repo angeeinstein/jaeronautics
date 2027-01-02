@@ -5,28 +5,36 @@
  * payment just made is being confirmed, the card asks again every few seconds.
  */
 import { Button, Group, Radio, Stack } from '@mantine/core';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { IconId } from '@tabler/icons-react';
 
-import { api, call, type Schemas } from '../../api/client';
+import { api, ApiError, call, type Schemas } from '../../api/client';
 import { Details } from '../../components/Details';
 import { Panel } from '../../components/Panel';
 import { PayButton, useAsksHowToPay } from '../../components/payment/PayMethod';
 import { Pill } from '../../components/Pill';
 import { formatDate } from '../../lib/format';
 import { notifyFailed, notifyNote } from '../../lib/notify';
-import { goTo, Note } from './shared';
+import { accountKey, goTo, Note } from './shared';
 
 type Membership = Schemas['MembershipCardOut'];
 
 export function useBilling() {
+  const client = useQueryClient();
   return useMutation({
     mutationFn: () => call(api.POST('/api/v1/account/billing')),
     onSuccess: ({ url }) => {
       goTo(url);
     },
-    onError: notifyFailed,
+    onError: (error) => {
+      notifyFailed(error);
+      // The billing details were gone at Stripe: the server has settled the membership, so the
+      // page reads it again rather than keep the old state and button until a reload.
+      if (error instanceof ApiError && error.code === 'billing_gone') {
+        void client.invalidateQueries({ queryKey: accountKey });
+      }
+    },
   });
 }
 

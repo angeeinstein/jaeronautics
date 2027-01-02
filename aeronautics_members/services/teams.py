@@ -977,6 +977,10 @@ def _lock_team(team):
     admins each removing a different lead would otherwise both see one left.
     """
     db.session.execute(locked(db.select(Team.id).where(Team.id == team.id))).all()
+    # And read its roles and permissions afresh when next asked: loaded earlier in this request
+    # (checking the actor's own permissions does), they are from before the lock -- a lead
+    # appointed meanwhile would not be seen. The locked select above refreshes no collection.
+    db.session.expire(team, ["roles", "permission_exceptions"])
 
 
 def _within_own(actor, team, permissions):
@@ -1712,8 +1716,9 @@ def _payment_step(membership, now):
 
 def approve(actor, team, membership_id):
     """Accept an applicant. They become a member once the payment step is settled."""
-    _lock_team(team)
+    # The membership, then the team: the order remove() and a payment's webhook take them.
     membership = _locked_membership(membership_id, team)
+    _lock_team(team)
     _require_status(membership, {APPLIED, INVITED}, "This application has already been decided.")
     if is_full(team):
         raise ConflictError("The team is full.", code="team_full")
@@ -1742,6 +1747,25 @@ def reject(actor, team, membership_id):
     return membership
 
 
+def why_not_removable(actor, team, user):
+    """Why ``actor`` may not remove ``user`` from the team, or None.
+
+    A lead never by *Remove members*: ending the membership would take the role with it, and
+    could leave the team without a lead -- they are dismissed as lead first, which has its own
+    permission and guards the last lead. And nobody who holds more in the team than ``actor``
+    (docs/permissions-plan.md, decision 8). Without an actor (the system) only the first.
+
+    Only *Remove members* asks this. A lead's membership still ends when they leave themselves,
+    when their association membership lapses, or with their erasure -- none is somebody else
+    using *Remove members*.
+    """
+    if any(team_role.user_id == user.id and team_role.role == ROLE_LEAD for team_role in team.roles):
+        return "This is a lead of the team. Dismiss them as lead first."
+    if actor is not None and not set(own_team_permissions(user, team)) <= team_permissions(actor, team):
+        return "They hold more in this team than you do, so you cannot remove them."
+    return None
+
+
 def remove(actor, team, membership_id, reason):
     """End somebody's team membership now, with a reason for the record.
 
@@ -1751,8 +1775,15 @@ def remove(actor, team, membership_id, reason):
     reason = (reason or "").strip()
     if not reason:
         raise ValidationError("Give a reason; it stays in the record.", code="team_removal_reason_missing")
+    # The membership first, then the team -- the order a team payment's webhook takes them (the
+    # membership, then the team row through the new payment's foreign key): the other way round
+    # the two could deadlock. The team's lock makes a lead appointed meanwhile seen.
     membership = _locked_membership(membership_id, team)
+    _lock_team(team)
     _require_status(membership, {ACTIVE}, "This person is no longer a member.")
+    blocked = why_not_removable(actor, team, membership.user)
+    if blocked:
+        raise ConflictError(blocked, code="team_remove_not_allowed")
     _stop_charging(membership, "removed by a lead")
     membership.status = ENDED
     membership.ended_at = get_now_utc()

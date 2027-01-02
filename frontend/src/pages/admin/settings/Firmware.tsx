@@ -173,6 +173,7 @@ function ReleaseRow({ release }: { release: Release }) {
         <Group gap="xs" wrap="nowrap" justify="flex-end">
           {release.chosen ? (
             <ConfirmButton
+              weight="careful"
               variant="default"
               size="xs"
               confirmLabel="Yes, stop"
@@ -185,6 +186,7 @@ function ReleaseRow({ release }: { release: Release }) {
             </ConfirmButton>
           ) : (
             <ConfirmButton
+              weight="careful"
               size="xs"
               confirmLabel={`Yes, install ${release.version}`}
               loading={choose.isPending}
@@ -197,6 +199,7 @@ function ReleaseRow({ release }: { release: Release }) {
           )}
           {used ? null : (
             <ConfirmButton
+              weight="careful"
               variant="default"
               size="xs"
               confirmLabel="Yes, delete"

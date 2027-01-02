@@ -49,17 +49,69 @@ phone).
 
 ## Open
 
-### Account page: refresh after "billing gone"
+### Hardening, second batch (agreed 2027-01-02, being built)
 
-- **Added:** 2026-12-29 (from the reviews of PR #108)
-- **What:** after *Manage billing* answers that the billing details are gone
-  (`billing_gone`), `useBilling` in `frontend/src/pages/account/Membership.tsx`
-  only shows the message; the page keeps its old state and button until a
-  reload. Refetch the account data on that answer.
-- **Why:** stale words on the member's own page; access itself is right.
-- **Done from this item (2027-01-01, `claude/paid-until-display`):** a
-  renewal Stripe is retrying now reads "Payment being retried" instead of
-  "Does not renew".
+On `claude/security-fixes-2`. Agreed with the maintainer:
+
+- **Database isolation:** the connection to MariaDB uses READ COMMITTED, so
+  a check made after taking a lock sees what was committed meanwhile (the
+  last administrator, a team's free places, a lead dismissed, a transfer
+  against what is open). Proven before and after on a local MariaDB.
+- **Removing a lead:** *Remove members* refuses a lead of the team --
+  "dismiss them as lead first"; always two steps, also for someone holding
+  both permissions.
+- **The two-step confirm button:** after arming it takes no click for a
+  while, **scaled to the weight of the action** (the maintainer: quick for
+  what one does often, "for things that you only do a few times, like
+  sending out an invitation to the General Assembly or deleting a user
+  account ... it really doesn't matter" if it takes longer). Three levels,
+  e.g. about 0.6 s (everyday, one's own things), about 2 s (another person
+  or money), about 5 s (erasing an account, publishing a legal text, a
+  mailing to more than a handful). Disarming scales with it; the button
+  shows when it is ready (a fill across it; none when the device asks for
+  less motion).
+- **Rollback and automatic undo:** the front end installed is the one of
+  the version being installed (cache first, then CI's build of that
+  version, else built on the server); the installer's test drives the real
+  step.
+- With it: the Company / Year group rows below, and the items explained to
+  the maintainer before building (focus, the 00:00-03:15 test, the page
+  after "billing gone").
+
+### Automatic backups (near future, not yet scheduled)
+
+- **Added:** 2027-01-02 (the maintainer: "build automatic backups, because
+  currently they are only manual")
+- **What:** backups made on a schedule, not only from *Settings › Backup and
+  restore* (`services/backup.py`, `create_backup`; kept in `BACKUP_DIR`,
+  by default `storage/backups`).
+- **Open questions, to settle before building:**
+  - **The passphrase.** Today it is stored nowhere, so only a person can
+    make a backup. Unattended needs a key the server holds -- best a public
+    key (the server encrypts, only the private key kept offline decrypts),
+    so a copy of the server alone cannot open its backups.
+  - **Where to.** A backup on the same server is lost with the server: a
+    copy elsewhere (object storage, another machine, a mailbox?).
+  - **How often and how many kept** (e.g. nightly, 7 daily + 4 weekly +
+    12 monthly), and the disk space that takes.
+  - **Telling someone** when one fails or none was made for too long
+    (System health, an email to the admins).
+- **Why:** a lost or broken server should not cost more than a day.
+
+### Team money: correct or delete a recorded transfer
+
+- **Added:** 2027-01-02 (the maintainer: "something that we should fix",
+  put on the list rather than into the hardening batch)
+- **What:** a transfer to a team, once recorded (`services/team_money.py`,
+  `record_payout`: amount, date, reference, the team's bank account then),
+  can be neither corrected nor deleted. A typo (150 € for 15 €) stays, and
+  the team's *open* amount (collected minus transferred) is wrong for good.
+- **Proposal:** correct amount, date and reference; delete with a reason.
+  Only for whoever may record transfers; each with an audit log entry (old
+  and new values), so the history stays traceable. A correction must still
+  not take more than is open (under the team's lock, as recording does).
+- **Where:** the team's money page (*Teams › manage › Money*) and the
+  admin's view of it.
 
 ### Team fee by SEPA that clears after the team membership ended: check once
 

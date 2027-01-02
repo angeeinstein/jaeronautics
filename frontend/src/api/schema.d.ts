@@ -8281,6 +8281,16 @@ export interface components {
         };
         /** Membership */
         Membership: {
+            /**
+             * Asks Company Name
+             * @default true
+             */
+            asks_company_name?: boolean;
+            /**
+             * Asks Year Group
+             * @default true
+             */
+            asks_year_group?: boolean;
             /** Category */
             category: string;
             /** Category Label */
@@ -10749,6 +10759,11 @@ export interface components {
              * @default null
              */
             picture_url?: string | null;
+            /**
+             * Remove Blocked
+             * @default null
+             */
+            remove_blocked?: string | null;
             /** User Id */
             user_id: number;
         };

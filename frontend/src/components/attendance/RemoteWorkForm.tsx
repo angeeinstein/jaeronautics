@@ -64,9 +64,11 @@ interface Props {
   /** The entry changed; none for a new one. */
   stay?: Stay;
   onDone: () => void;
+  /** The attendance day the entry was saved for, so a page can show where it went. */
+  onSaved?: (day: string) => void;
 }
 
-function RemoteWorkFormBody({ owner, ownerName, remoteFrom, today, stay, onDone }: Props) {
+function RemoteWorkFormBody({ owner, ownerName, remoteFrom, today, stay, onDone, onSaved }: Props) {
   const client = useQueryClient();
   const days = remoteDays(remoteFrom, today);
   const [day, setDay] = useState<string | null>(
@@ -91,6 +93,7 @@ function RemoteWorkFormBody({ owner, ownerName, remoteFrom, today, stay, onDone 
     onSuccess: (saved) => {
       void client.invalidateQueries({ queryKey: ACCOUNT_ATTENDANCE_KEY });
       notifyDone(stay ? 'Saved.' : `Added ${formatMinutes(saved.minutes ?? 0)}.`);
+      onSaved?.(day ?? today);
       onDone();
     },
     onError: (error) => {

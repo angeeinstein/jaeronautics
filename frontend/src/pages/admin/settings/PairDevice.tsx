@@ -218,6 +218,7 @@ function Approve({ pairing, devices }: { pairing: Pairing; devices: Devices }) {
           )}
           <Group justify="space-between" gap="sm">
             <ConfirmButton
+              weight="careful"
               variant="default"
               confirmLabel="Yes, turn it away"
               loading={refuse.isPending}

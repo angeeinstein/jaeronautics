@@ -99,6 +99,26 @@ that cover it (`python -m pytest tests/test_teams_flow.py`); before the last
 commit of a piece of work, the whole suite. CI runs the whole suite, in
 parallel, on every push.
 
+The tests run on SQLite. `TEST_DATABASE_URL` runs them on MariaDB instead
+(an empty database; with `-n`, `{worker}` in the address becomes each
+worker's name, one database each). Two requests at the same moment only show
+there: `tests/test_races_mariadb.py` fires the last administrator, a full
+team, the last lead and two transfers against what is open, and is skipped on
+SQLite. The portal connects to MariaDB with READ COMMITTED (`app.py`):
+under MariaDB's own REPEATABLE READ a check made after waiting for a lock
+read the state from before the other request -- each of those races went
+wrong in the first round. (A MariaDB of one's own, not the one the installer
+sets up, must not log in `binlog_format=STATEMENT`: it refuses writes under
+READ COMMITTED. MariaDB's default, MIXED, is fine.) A handful of other tests are written for SQLite
+(`PRAGMA`, microseconds in times) and fail on MariaDB whatever the setting.
+
+```sh
+TEST_DATABASE_URL='mysql+pymysql://user:password@localhost/test_{worker}' \
+    python -m pytest -q -n 4 tests/test_races_mariadb.py
+```
+
+CI runs them in its MariaDB job (`migrations-mariadb`).
+
 The tests of the old forum's one-off import (moving the board, the people,
 BBCode, the MyBB converter) are skipped by default; the import is done.
 `python -m pytest -m forum_import` runs them if it is ever needed again.

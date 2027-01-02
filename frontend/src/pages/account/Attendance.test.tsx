@@ -143,6 +143,60 @@ describe('my attendance', () => {
     expect(within(dialog).getByRole('textbox', { name: /What did you do/ })).toBeInTheDocument();
   });
 
+  it('remote work added for a day of the month before: the page goes to that month', async () => {
+    // The 1st of November, a stay already this month: "yesterday" is the 31st of October.
+    const october = stay({
+      id: 5,
+      started_at: '2026-10-20T07:00:00Z',
+      ended_at: '2026-10-20T08:00:00Z',
+      minutes: 60,
+    });
+    const november = stay({
+      id: 6,
+      started_at: '2026-11-01T07:00:00Z',
+      ended_at: '2026-11-01T08:00:00Z',
+      minutes: 60,
+    });
+    mockFetch({
+      ...base,
+      '/api/v1/account/attendance': {
+        body: {
+          owners: [owner({ remote: true, stays: [november, october] })],
+          remote_from: '2026-10-25',
+          today: '2026-11-01',
+        },
+      },
+      'POST /api/v1/account/attendance/rocket-team/remote': {
+        body: { ...october, id: 7, remote: true, minutes: 65 },
+      },
+    });
+    renderPage(<Attendance />);
+
+    const month = (await screen.findAllByLabelText('Month')).find((el) => el.tagName === 'INPUT');
+    expect(month).toHaveValue('November 2026');
+    const panel = screen.getByRole('region', { name: 'Rocket Team' });
+    await userEvent.click(within(panel).getByRole('button', { name: 'Add remote work' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add remote work for Rocket Team' });
+    for (const [label, value] of [
+      ['From, hours', '20'],
+      ['From, minutes', '05'],
+      ['To, hours', '21'],
+      ['To, minutes', '10'],
+    ] as const) {
+      await userEvent.type(within(dialog).getByLabelText(label), value);
+    }
+    await userEvent.type(
+      within(dialog).getByRole('textbox', { name: /What did you do/ }),
+      'Battery holder CAD',
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
+
+    expect(await screen.findByText('Added 1 h 5 min.')).toBeInTheDocument();
+    expect(screen.getAllByLabelText('Month').find((el) => el.tagName === 'INPUT')).toHaveValue(
+      'October 2026',
+    );
+  });
+
   it('remote work marked as not counted: crossed out, by whom and why, no longer changed', async () => {
     const marked = stay({
       id: 5,

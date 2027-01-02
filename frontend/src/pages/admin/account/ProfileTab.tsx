@@ -71,6 +71,7 @@ function CorrectEmail({ account }: { account: Account }) {
             flex="1 1 18rem"
           />
           <ConfirmButton
+            weight="careful"
             mt={25}
             color="brand"
             confirmLabel="Yes, change it"

@@ -11,6 +11,8 @@ the process environment at import time. For tests we:
 """
 
 import os
+import re
+from urllib.parse import urlsplit
 import sys
 from pathlib import Path
 
@@ -73,13 +75,33 @@ STUB_FRONTEND_INDEX = (
 )
 
 
+def _test_database_url():
+    """TEST_DATABASE_URL, checked: every test empties the database it runs on, so only one whose
+    name says it is for tests ("test" or "race" in it), and with pytest -n one per worker."""
+    url = os.environ.get("TEST_DATABASE_URL", "")
+    if not url:
+        return ""
+    worker = os.environ.get("PYTEST_XDIST_WORKER")
+    if worker and "{worker}" not in url:
+        raise RuntimeError('TEST_DATABASE_URL with pytest -n needs "{worker}" in the database name: one each.')
+    url = url.replace("{worker}", worker or "main")
+    name = urlsplit(url).path.rsplit("/", 1)[-1].lower()
+    # A word of its own in the name -- test_gw0, portal_race, races -- not "latest".
+    if not re.search(r"(^|[_-])(tests?|races?)([_-]|$)", name):
+        raise RuntimeError(f'TEST_DATABASE_URL: "{name}" does not look like a test database, and the tests empty it.')
+    return url
+
+
 @pytest.fixture
 def app(tmp_path):
     db_file = tmp_path / "test.db"
     frontend = tmp_path / "frontend-build"
     frontend.mkdir()
     (frontend / "index.html").write_text(STUB_FRONTEND_INDEX)
-    os.environ["DATABASE_URL"] = f"sqlite:///{db_file}"
+    # TEST_DATABASE_URL runs the tests on another database -- the race tests need MariaDB
+    # (tests/test_races_mariadb.py): an empty database, emptied again after each test.
+    # With pytest -n, each worker its own: "{worker}" in the address becomes gw0, gw1, ...
+    os.environ["DATABASE_URL"] = _test_database_url() or f"sqlite:///{db_file}"
     application = app_module.create_app(
         config_overrides={
             "TESTING": True,

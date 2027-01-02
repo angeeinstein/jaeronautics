@@ -95,6 +95,7 @@ function ImageRow({ image }: { image: Image }) {
       <Table.Td>
         <Group justify="flex-end">
           <ConfirmButton
+            weight="careful"
             variant="default"
             size="xs"
             confirmLabel="Yes, delete"

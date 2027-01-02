@@ -320,6 +320,7 @@ function Kept({ page }: { page: Page }) {
                       Download
                     </Button>
                     <ConfirmButton
+                      weight="careful"
                       size="xs"
                       confirmLabel="Yes, delete"
                       loading={remove.isPending && remove.variables === file.name}

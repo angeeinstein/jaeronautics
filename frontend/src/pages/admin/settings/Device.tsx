@@ -686,6 +686,7 @@ function BackupCode({ device }: { device: Device }) {
             {device.backup_code ?? '–'}
           </Code>
           <ConfirmButton
+            weight="careful"
             variant="default"
             confirmLabel="Yes, a new one"
             loading={renew.isPending}
@@ -754,6 +755,7 @@ function KeyCard({ device }: { device: Device }) {
           </Stack>
           <Group gap="sm" wrap="nowrap">
             <ConfirmButton
+              weight="careful"
               variant="default"
               confirmLabel="Yes, rotate"
               loading={newKey.isPending}
@@ -764,6 +766,7 @@ function KeyCard({ device }: { device: Device }) {
               Rotate
             </ConfirmButton>
             <ConfirmButton
+              weight="careful"
               variant="default"
               confirmLabel="Yes, revoke"
               loading={revoke.isPending}
@@ -865,6 +868,7 @@ function RemoveDevice({ device }: { device: Device }) {
           Deletes the device, its key, its requests and its events.
         </Text>
         <ConfirmButton
+          weight="careful"
           confirmLabel="Yes, remove it"
           loading={remove.isPending}
           onConfirm={() => {

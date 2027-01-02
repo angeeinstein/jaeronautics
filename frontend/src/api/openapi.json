@@ -12013,6 +12013,16 @@
       "Membership": {
         "additionalProperties": false,
         "properties": {
+          "asks_company_name": {
+            "default": true,
+            "title": "Asks Company Name",
+            "type": "boolean"
+          },
+          "asks_year_group": {
+            "default": true,
+            "title": "Asks Year Group",
+            "type": "boolean"
+          },
           "category": {
             "title": "Category",
             "type": "string"
@@ -19381,6 +19391,18 @@
             ],
             "default": null,
             "title": "Picture Url"
+          },
+          "remove_blocked": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Remove Blocked"
           },
           "user_id": {
             "title": "User Id",

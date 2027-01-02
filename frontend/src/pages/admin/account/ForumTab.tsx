@@ -272,6 +272,7 @@ function Reconnect({ account }: { account: Account }) {
                       <Table.Td className="ja-figures">{candidate.posts ?? '–'}</Table.Td>
                       <Table.Td>
                         <ConfirmButton
+                          weight="careful"
                           size="xs"
                           color="brand"
                           confirmLabel="Yes, reconnect"

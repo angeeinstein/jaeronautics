@@ -51,7 +51,7 @@ import { useNavigate } from 'react-router';
 import { api, call, type Schemas } from '../../../api/client';
 import { useMe } from '../../../api/session';
 import { AppLink } from '../../../app/AppLink';
-import { ConfirmButton } from '../../../components/ConfirmButton';
+import { ConfirmButton, weightForRecipients } from '../../../components/ConfirmButton';
 import { type Detail, Details } from '../../../components/Details';
 import { Panel } from '../../../components/Panel';
 import { PdfLink } from '../../../components/PdfLink';
@@ -786,6 +786,7 @@ function AccessListPreview({ list, listKey }: { list: AccessList; listKey: reado
       actions={
         list.to.length ? (
           <ConfirmButton
+            weight={weightForRecipients(list.to.length)}
             color="brand"
             confirmLabel="Yes, send"
             loading={send.mutation.isPending}
@@ -942,6 +943,7 @@ function HolderRow({
       <Table.Td ta="right">
         {mayChange ? (
           <ConfirmButton
+            weight="careful"
             size="xs"
             variant="subtle"
             color="gray"

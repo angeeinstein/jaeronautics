@@ -1425,7 +1425,9 @@ roll_back_installation() {
     # nginx configuration all match the code that is about to run.
     ensure_writable_directories
     ensure_virtualenv
+    FRONTEND_GOING_BACK=1
     install_frontend
+    FRONTEND_GOING_BACK=0
     render_service_file
     render_billing_reconcile_timer_files
     render_notifications_timer_files
@@ -1715,6 +1717,8 @@ FRONTEND_CACHE_DIR="/var/cache/${APP_NAME}/frontend"
 FRONTEND_CACHE_KEEP=3
 BUILD_LOCALLY="${BUILD_LOCALLY:-0}"
 FRONTEND_PREPARED=0
+# 1 while a rollback puts the earlier version's front end back (no CI gate).
+FRONTEND_GOING_BACK=0
 FRONTEND_TREE=""
 FRONTEND_ARCHIVE=""
 # Memory (RAM and swap) the build is given room for; measured peak 865 MB.
@@ -1868,14 +1872,22 @@ wait_for_ci() {
 # FRONTEND_ARCHIVE is CI's build, downloaded -- or empty, and it is built
 # here. Run for an update before anything is stopped, so waiting for CI, or
 # CI having failed, costs the running portal nothing.
+#
+# $1, when given, is the checkout whose front end it is: install_frontend
+# passes INSTALL_DIR, the code actually in place -- in a rollback or an
+# update undoing itself, the earlier version. Without it, the version an
+# update is moving to: the bootstrap's copy, as INSTALL_DIR is only moved to
+# it later. (Taking the bootstrap's copy in a rollback too put the newest
+# front end on the earlier code, and reported success.)
 prepare_frontend() {
     FRONTEND_PREPARED=1
     FRONTEND_ARCHIVE=""
-    # The version being installed: the bootstrap's copy, as INSTALL_DIR is
-    # only moved to it later.
-    local checkout="${INSTALL_DIR}"
-    if [[ -n "${TARGET_REVISION}" && -d "${SCRIPT_DIR}/.git" ]]; then
-        checkout="${SCRIPT_DIR}"
+    local checkout="${1:-}"
+    if [[ -z "${checkout}" ]]; then
+        checkout="${INSTALL_DIR}"
+        if [[ -n "${TARGET_REVISION}" && -d "${SCRIPT_DIR}/.git" ]]; then
+            checkout="${SCRIPT_DIR}"
+        fi
     fi
     FRONTEND_TREE="$(git_in_dir "${checkout}" rev-parse HEAD:frontend 2>/dev/null || true)"
     [[ -f "${checkout}/frontend/package.json" && -n "${FRONTEND_TREE}" ]] || return 0
@@ -1896,7 +1908,16 @@ prepare_frontend() {
     # can list it ahead as one still to come; the revision goes on its own line.
     step "Fetching the front end built by CI"
     info "Built from ${sha:0:8}."
-    wait_for_ci "${slug}" "${sha}"
+    if [[ "${FRONTEND_GOING_BACK:-0}" == "1" ]]; then
+        # A version that ran here before: CI is not asked again. Its run may
+        # have failed (it was then built here), been cancelled or never run
+        # -- and stopping now would leave the rollback half done, the portal
+        # perhaps behind the maintenance page.
+        info "Going back to a version that ran here: CI is not asked again."
+    else
+        # The gate of an update: nothing is installed whose CI failed.
+        wait_for_ci "${slug}" "${sha}"
+    fi
 
     local name="frontend-${FRONTEND_TREE}.tar.gz"
     install -d -m 0755 "${FRONTEND_CACHE_DIR}"
@@ -1924,10 +1945,11 @@ install_frontend() {
         info "This revision has no front end to build."
         return 0
     fi
-    # Prepared before the update began -- unless the checkout has moved on since.
+    # Prepared before the update began -- unless the checkout has moved on
+    # since (a rollback, an update undoing itself): then for what is in place.
     if [[ "${FRONTEND_PREPARED}" != "1" \
         || "$(git_in_dir "${INSTALL_DIR}" rev-parse HEAD:frontend 2>/dev/null || true)" != "${FRONTEND_TREE}" ]]; then
-        prepare_frontend
+        prepare_frontend "${INSTALL_DIR}"
     fi
     local next="${INSTALL_DIR}/aeronautics_members/static/app.next"
     if [[ -n "${FRONTEND_ARCHIVE}" ]]; then

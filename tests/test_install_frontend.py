@@ -263,6 +263,91 @@ class TestPuttingItInPlace:
         assert not (stubs[1] / "asked").exists()
 
 
+class TestARollback:
+    """A rollback, or an update undoing itself: INSTALL_DIR is back at the earlier version, while
+    the installer runs from the newer one's copy and had prepared the newer front end. The
+    earlier version's front end goes in -- not the newest on the earlier code (it did, and the
+    run said it had succeeded)."""
+
+    def _newer(self, tmp_path):
+        """The bootstrap's copy: the version the update was moving to, with another front end."""
+        root = tmp_path / "bootstrap"
+        (root / "frontend").mkdir(parents=True)
+        (root / "frontend" / "package.json").write_text('{"newer": true}')
+        git = ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.org"]
+        subprocess.run([*git, "init", "-q"], check=True)
+        subprocess.run([*git, "add", "."], check=True)
+        subprocess.run([*git, "commit", "-qm", "newer"], check=True)
+        tree = subprocess.run([*git, "rev-parse", "HEAD:frontend"], capture_output=True, text=True,
+                              check=True).stdout.strip()
+        return root, tree
+
+    def _script(self, newer, newer_tree):
+        return (f'FRONTEND_CACHE_DIR="$CACHE"; REPO_URL="$BOOTSTRAP_REPO_URL"; SCRIPT_DIR="{newer}"; '
+                f'TARGET_REVISION="{"c" * 40}"; FRONTEND_PREPARED=1; FRONTEND_TREE="{newer_tree}"; '
+                'FRONTEND_GOING_BACK=1; install_frontend')
+
+    def test_the_earlier_versions_own_from_the_cache(self, lib, stubs, checkout, tmp_path):
+        root, tree = checkout
+        newer, newer_tree = self._newer(tmp_path)
+        cache = tmp_path / "cache"
+        cache.mkdir()
+        build_archive(cache, tree)  # kept from when the earlier version was installed
+        (stubs[1] / "api.json").write_text(runs((CI, "completed", "success", 3)))
+
+        result = run(lib, stubs, self._script(newer, newer_tree), CACHE=str(cache), **installing(checkout, tmp_path))
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "here already" in result.stdout
+        live = root / "aeronautics_members" / "static" / "app"
+        assert (live / ".build-tree").read_text().strip() == tree
+        assert not (stubs[1] / "asked").exists()  # neither CI nor a download asked
+
+    def test_downloaded_for_the_earlier_version_when_not_kept(self, lib, stubs, checkout, tmp_path):
+        root, tree = checkout
+        newer, newer_tree = self._newer(tmp_path)
+        build_archive(stubs[1], tree)
+        build_archive(stubs[1] / "..", newer_tree)  # the newer build exists too, and must not be taken
+        (stubs[1] / "api.json").write_text(runs((CI, "completed", "success", 3)))
+
+        result = run(lib, stubs, self._script(newer, newer_tree), CACHE=str(tmp_path / "cache"),
+                     **installing(checkout, tmp_path))
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert (root / "aeronautics_members" / "static" / "app" / ".build-tree").read_text().strip() == tree
+        assert f"frontend-{tree}.tar.gz" in (stubs[1] / "asked").read_text()
+        assert f"frontend-{newer_tree}.tar.gz" not in (stubs[1] / "asked").read_text()
+
+
+class TestARollbackAsksNoCi:
+    """A version that ran here before goes back even if its CI failed (it was built here), was
+    cancelled, or never ran: stopping midway would leave the rollback half done."""
+
+    def test_a_failed_run_of_the_earlier_version_does_not_stop_it(self, lib, stubs, checkout, tmp_path):
+        root, tree = checkout
+        build_archive(stubs[1], tree)
+        (stubs[1] / "api.json").write_text(runs((CI, "completed", "failure", 3)))
+        script = 'FRONTEND_CACHE_DIR="$CACHE"; REPO_URL="$BOOTSTRAP_REPO_URL"; FRONTEND_GOING_BACK=1; install_frontend'
+
+        result = run(lib, stubs, script, CACHE=str(tmp_path / "cache"), **installing(checkout, tmp_path))
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "CI is not asked again" in result.stdout
+        assert (root / "aeronautics_members" / "static" / "app" / ".build-tree").read_text().strip() == tree
+        assert "api.github.com" not in (stubs[1] / "asked").read_text()
+
+    def test_an_update_still_stops_on_a_failed_run(self, lib, stubs, checkout, tmp_path):
+        root, tree = checkout
+        build_archive(stubs[1], tree)
+        (stubs[1] / "api.json").write_text(runs((CI, "completed", "failure", 3)))
+        script = 'FRONTEND_CACHE_DIR="$CACHE"; REPO_URL="$BOOTSTRAP_REPO_URL"; install_frontend'
+
+        result = run(lib, stubs, script, CACHE=str(tmp_path / "cache"), **installing(checkout, tmp_path))
+
+        assert result.returncode == 1
+        assert not (root / "aeronautics_members" / "static" / "app").exists()
+
+
 class TestTheBuildHere:
     def test_enough_memory_adds_no_swap(self, lib, stubs):
         result = run(lib, stubs, "BUILD_MEMORY_NEEDED_MB=1; add_build_swap; echo active=$BUILD_SWAP_ACTIVE")

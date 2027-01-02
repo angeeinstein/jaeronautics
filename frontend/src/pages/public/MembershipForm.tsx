@@ -997,6 +997,8 @@ function Form({ door, options }: { door: Door; options: FormOptions }) {
                   label={<AcceptLabel onOpen={setReading} />}
                   checked={accepted}
                   error={errors.terms_accepted ?? null}
+                  // Mantine's Checkbox sets none itself: so the focus after a refusal finds it.
+                  aria-invalid={Boolean(errors.terms_accepted) || undefined}
                   onChange={(event) => {
                     setAccepted(event.currentTarget.checked);
                     clear('terms_accepted');

@@ -221,6 +221,7 @@ export function History({
                       ) : null}
                       {onTakeBack && entry.may_take_back ? (
                         <ConfirmButton
+                          weight="careful"
                           size="compact-xs"
                           variant="subtle"
                           w="fit-content"
