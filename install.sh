@@ -19,7 +19,7 @@ BACKUP_DIR="/var/backups/${APP_NAME}"
 # The installer's copy of itself goes in a directory of its own, made anew for
 # each run under this one, which only root can reach: a fixed path in /tmp
 # let another account put its own install.sh there first, for root to run.
-BOOTSTRAP_PARENT="/var/lib/${APP_NAME}/installer"
+BOOTSTRAP_PARENT="${BOOTSTRAP_PARENT:-/var/lib/${APP_NAME}/installer}"
 BOOTSTRAP_DIR="${BOOTSTRAP_COPY_DIR:-}"
 RUNTIME_BACKUP_KEEP="${RUNTIME_BACKUP_KEEP:-3}"
 
@@ -1521,11 +1521,18 @@ bootstrap_self_update() {
     # -- before the wait for CI, and before the jobs are paused -- had them
     # run the new code on the old packages and database, and left it there
     # when CI failed. ensure_repo_present moves INSTALL_DIR, after the pause.
-    install -d -o root -g root -m 0700 "${BOOTSTRAP_PARENT}"
-    [[ -d "${BOOTSTRAP_PARENT}" && ! -L "${BOOTSTRAP_PARENT}" ]] \
-        || die "${BOOTSTRAP_PARENT} is not a directory of its own; not putting the installer there."
-    # Copies a run left behind (it stopped before cleaning up).
-    rm -rf "${BOOTSTRAP_PARENT}"/copy.* 2>/dev/null || true
+    # Checked before anything is done there: not a link, this user's (root's)
+    # own, and no one else's to read or write.
+    [[ ! -L "${BOOTSTRAP_PARENT}" ]] || die "${BOOTSTRAP_PARENT} is a link; not putting the installer there."
+    if [[ ! -e "${BOOTSTRAP_PARENT}" ]]; then
+        mkdir -p -m 0700 "${BOOTSTRAP_PARENT}"
+    fi
+    [[ -d "${BOOTSTRAP_PARENT}" && ! -L "${BOOTSTRAP_PARENT}" \
+        && "$(stat -c '%u %a' "${BOOTSTRAP_PARENT}")" == "$(id -u) 700" ]] \
+        || die "${BOOTSTRAP_PARENT} is not a directory of this user's alone (owner $(id -un), mode 700); not putting the installer there."
+    # Copies runs left behind when they stopped -- only ones older than half a
+    # day: another run going on now keeps its own.
+    find "${BOOTSTRAP_PARENT}" -mindepth 1 -maxdepth 1 -name 'copy.*' -mmin +720 -exec rm -rf {} + 2>/dev/null || true
     local bootstrap_target
     bootstrap_target="$(mktemp -d "${BOOTSTRAP_PARENT}/copy.XXXXXX")"
     BOOTSTRAP_DIR="${bootstrap_target}"
@@ -1659,7 +1666,7 @@ ensure_repo_present() {
 # which never showed up in testing, because every install until then was an
 # update over a tree where the running application had already made it.
 ensure_writable_directories() {
-    install -d -o "${APP_USER}" -g "${APP_GROUP}" -m 0750 "${INSTALL_DIR}/storage"
+    portal_directory "${INSTALL_DIR}/storage"
     portal_directory "${INSTALL_DIR}/storage/forum_avatar_staging"
 }
 
@@ -1860,11 +1867,12 @@ else:
 # CI nothing). Nothing is stopped yet when this runs for an update
 # (prepare_frontend), so the portal is untouched.
 wait_for_ci() {
-    local slug="$1" sha="$2" state waited=0
+    local slug="$1" sha="$2" state waited=0 unknown_in_row=0
     local limit=$(( FRONTEND_CI_WAIT_MINUTES * 60 ))
     local runs="https://github.com/${slug}/actions"
     while :; do
         state="$(ci_state "${slug}" "${sha}")"
+        [[ "${state}" == "unknown" ]] && unknown_in_row=$(( unknown_in_row + 1 )) || unknown_in_row=0
         case "${state}" in
             success)
                 info "CI passed for ${sha:0:8}."
@@ -1874,11 +1882,25 @@ wait_for_ci() {
                 die "CI did not pass for ${sha:0:8} (${state#failure:}; ${runs}), so this version is not installed. Fix it and update again -- or, to install it anyway, run the update with --build-locally."
                 ;;
             unknown)
-                die "Could not ask GitHub whether CI passed for ${sha:0:8}, so this version is not installed. Update again once GitHub can be reached -- or, to install it without CI's result, with --build-locally."
+                # A fresh install has no running portal to protect, and a
+                # stopped one cannot simply be started again: it goes on.
+                if [[ "${MODE}" == "install" ]]; then
+                    warn "Could not ask GitHub whether CI passed for ${sha:0:8}; a fresh install goes on."
+                    return 0
+                fi
+                # One answer missing is no reason to stop: five in a row, a
+                # minute apart, are.
+                if (( unknown_in_row >= 5 )); then
+                    die "Could not ask GitHub whether CI passed for ${sha:0:8}, so this version is not installed. Update again once GitHub can be reached -- or, to install it without CI's result, with --build-locally."
+                fi
                 ;;
             none)
                 # A push only just made has no run for a moment.
                 if (( waited >= 180 )); then
+                    if [[ "${MODE}" == "install" ]]; then
+                        warn "CI has not run for ${sha:0:8} (${runs}); a fresh install goes on."
+                        return 0
+                    fi
                     die "CI has not run for ${sha:0:8} (${runs}), so this version is not installed. Update again once it has -- or, to install it without CI's result, with --build-locally."
                 fi
                 ;;
@@ -2270,15 +2292,48 @@ ENV_MANAGED_KEYS=(
     PUBLIC_BASE_URL RATELIMIT_STORAGE_URI MAIL_ACCOUNTS_JSON UPDATE_STATE_DIR UPDATE_RUNNER_DIR
 )
 
-# The lines of the present .env whose key the installer does not write, as they are.
+# The lines of the present .env whose key the installer does not write, as they
+# are -- a quoted value that runs over several lines kept whole, not cut after
+# its first (the file would no longer parse, and the next run stop on it).
 env_lines_kept() {
     [[ -f "${ENV_FILE}" ]] || return 0
-    local managed=" ${ENV_MANAGED_KEYS[*]} " line
-    while IFS= read -r line || [[ -n "${line}" ]]; do
-        [[ "${line}" =~ ^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)= ]] || continue
-        [[ "${managed}" == *" ${BASH_REMATCH[2]} "* ]] && continue
-        printf '%s\n' "${line}"
-    done < "${ENV_FILE}"
+    python3 - "${ENV_FILE}" "${ENV_MANAGED_KEYS[@]}" <<'PY'
+import re
+import sys
+
+path, managed = sys.argv[1], set(sys.argv[2:])
+start = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
+
+
+def still_open(text, quote):
+    """The quote open at the end of ``text``, given the one open at its start."""
+    escaped = False
+    for char in text:
+        if escaped:
+            escaped = False
+        elif quote == '"' and char == "\\":
+            escaped = True
+        elif quote is None and char in "'\"":
+            quote = char
+        elif char == quote:
+            quote = None
+    return quote
+
+
+raw = open(path, "rb").read().decode("utf-8", "surrogateescape")
+keep, quote = False, None
+for line in raw.splitlines():
+    if quote is None:
+        found = start.match(line)
+        if not found:
+            continue
+        keep = found.group(1) not in managed
+        quote = still_open(found.group(2), None)
+    else:
+        quote = still_open(line, quote)
+    if keep:
+        sys.stdout.buffer.write(line.encode("utf-8", "surrogateescape") + b"\n")
+PY
 }
 
 write_env_file() {
@@ -4204,8 +4259,8 @@ PY
 # backups leaves alone. Without it the step does not go on, unless
 # --skip-db-backup says losing the data is accepted.
 keep_database_copy() {
-    local why="$1" dump_client file
-    [[ -n "${DB_NAME:-}" ]] || return 0
+    local why="$1" dump_client file name="${DB_NAME:-${DEFAULT_DB_NAME:-}}"
+    [[ -n "${name}" ]] || return 0
     mkdir -p "${BACKUP_DIR}"
     chmod 700 "${BACKUP_DIR}" 2>/dev/null || true
     file="${BACKUP_DIR}/kept-${APP_NAME}-db-${why}-$(date +%Y%m%d%H%M%S).sql.gz"
@@ -4217,8 +4272,9 @@ keep_database_copy() {
         die "Neither mariadb-dump nor mysqldump is installed, so no copy of the database can be kept first; nothing was changed. Install one, or re-run with --skip-db-backup if losing the data is accepted."
     fi
     set_db_conn_args "${DB_HOST:-127.0.0.1}" "${DB_PORT:-3306}" "${DB_USER:-}" "${DB_PASSWORD:-}"
-    if "${dump_client}" "${DB_CONN_ARGS[@]}" --single-transaction --quick --skip-lock-tables \
-         --routines --triggers --default-character-set=utf8mb4 "${DB_NAME}" | gzip -c > "${file}"; then
+    # Created unreadable to others from the start, not only once finished.
+    if ( umask 077; "${dump_client}" "${DB_CONN_ARGS[@]}" --single-transaction --quick --skip-lock-tables \
+         --routines --triggers --default-character-set=utf8mb4 "${name}" | gzip -c > "${file}" ); then
         chmod 600 "${file}"
         KEPT_DB_COPY="${file}"
         info "A copy of the database is kept in ${file}."
@@ -4232,6 +4288,20 @@ keep_database_copy() {
     fi
 }
 
+# Whether the local MariaDB has the portal's database (an uninstall run a
+# second time finds it gone: nothing to copy).
+local_database_exists() {
+    local name="${DB_NAME:-${DEFAULT_DB_NAME:-}}" client
+    [[ "${name}" =~ ^[A-Za-z0-9_]+$ ]] || return 0
+    client="$(db_client 2>/dev/null)" || return 0
+    [[ -n "$("${client}" --protocol=socket -u root -N -e \
+        "SELECT 1 FROM information_schema.schemata WHERE schema_name = '${name}'" 2>/dev/null)" ]]
+}
+
+uses_local_database() {
+    [[ "${DB_HOST:-127.0.0.1}" == "127.0.0.1" || "${DB_HOST:-localhost}" == "localhost" ]]
+}
+
 # Uninstalling drops the database: asked first -- the domain typed -- unless
 # --yes. It dropped it without a word.
 confirm_uninstall() {
@@ -4241,7 +4311,11 @@ confirm_uninstall() {
     if [[ -z "${expected}" || "${expected}" == "_" ]]; then
         expected="uninstall"
     fi
-    warn "This removes the portal, its configuration and its database (a copy of the database is kept first)."
+    if uses_local_database; then
+        warn "This removes the portal, its configuration and its database (a copy of the database is kept first)."
+    else
+        warn "This removes the portal and its configuration. The database on ${DB_HOST} is left as it is."
+    fi
     tty_print "${COLOR_MAGENTA}?${COLOR_RESET} Type ${expected} to uninstall: "
     IFS= read -r typed < /dev/tty || true
     [[ "${typed}" == "${expected}" ]] || die "Not confirmed; nothing was removed."
@@ -4254,6 +4328,11 @@ uninstall_everything() {
         source_existing_env
     fi
     confirm_uninstall
+    # The copy first, before anything is removed: one that fails then stops an
+    # uninstall that has changed nothing.
+    if uses_local_database && local_database_exists; then
+        keep_database_copy "before-uninstall"
+    fi
 
     if [[ -f "${BILLING_RECONCILE_TIMER_FILE}" ]]; then
         systemctl disable --now "${SERVICE_NAME}-billing-reconcile.timer" || true
@@ -4340,10 +4419,9 @@ uninstall_everything() {
         certbot delete --cert-name "${DOMAIN}" --non-interactive || true
     fi
 
-    if [[ "${DB_HOST:-127.0.0.1}" == "127.0.0.1" || "${DB_HOST:-localhost}" == "localhost" ]]; then
+    if uses_local_database; then
         detect_db_service_name
         ensure_systemd_service "${DB_SERVICE_NAME}"
-        keep_database_copy "before-uninstall"
         run_db_sql "
 DROP DATABASE IF EXISTS \`${DB_NAME:-$DEFAULT_DB_NAME}\`;
 DROP USER IF EXISTS '${DB_USER:-$DEFAULT_DB_USER}'@'localhost';
@@ -4369,6 +4447,12 @@ FLUSH PRIVILEGES;" || true
 }
 
 cleanup_bootstrap_dir() {
+    # Run from the fixed /tmp path by an installer from before it moved: that
+    # copy goes too, once.
+    if [[ "${SCRIPT_DIR}" == "/tmp/${APP_NAME}-installer-bootstrap" && "${INSTALL_DIR}" != "${SCRIPT_DIR}" ]]; then
+        rm -rf "${SCRIPT_DIR}"
+        return
+    fi
     if [[ -n "${BOOTSTRAP_DIR}" && "${SCRIPT_DIR}" == "${BOOTSTRAP_DIR}" && "${INSTALL_DIR}" != "${BOOTSTRAP_DIR}" ]]; then
         rm -rf "${BOOTSTRAP_DIR}"
     fi

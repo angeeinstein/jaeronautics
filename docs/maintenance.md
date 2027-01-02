@@ -2869,9 +2869,10 @@ revision it installs — before anything is stopped:
   minutes (`FRONTEND_CI_WAIT_MINUTES`), and says so.
 - **CI failed** for that commit: the update stops, and the running portal is
   left as it was.
-- **CI's result cannot be had** -- GitHub out of reach, or no run at all for
-  the commit after three minutes (every push starts one): the update stops
-  too, and says why. It used to go on, so an update got past the check by
+- **CI's result cannot be had** -- GitHub not answering five times in a
+  row, a minute apart, or no run at all for the commit after three minutes
+  (every push starts one): the update stops too, and says why. A fresh
+  install goes on (there is no running portal to protect). It used to go on, so an update got past the check by
   GitHub not answering. To install without CI's result: `--build-locally`
   (below), which asks CI nothing.
 - **A rollback** asks CI nothing: it goes back to a version that ran here.

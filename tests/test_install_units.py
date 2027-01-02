@@ -46,7 +46,7 @@ def _created_paths(text):
     would collect the user name and call the directory created.
     """
     found = set()
-    for statement in re.finditer(r"(?:install -d|mkdir -p)[^\n]*", text):
+    for statement in re.finditer(r"(?:install -d|mkdir -p|portal_directory)[^\n]*", text):
         found.update(re.findall(r'"([^"]+)"', statement.group(0)))
     return found
 
@@ -73,19 +73,17 @@ def test_the_storage_directory_is_created_because_git_cannot_bring_it(installer)
 
 def test_it_is_created_before_the_service_is_written(installer):
     """Making it after the unit starts would be making it too late."""
-    creates = installer.index('install -d -o "${APP_USER}" -g "${APP_GROUP}" -m 0750 "${INSTALL_DIR}/storage"')
+    creates = installer.index('portal_directory "${INSTALL_DIR}/storage"')
     writes_unit = installer.index("render_service_file() {")
     assert creates < writes_unit or "ensure_writable_directories" in installer
 
 
 def test_it_belongs_to_the_application_user(installer):
     """Root-owned, the application could not write an avatar into it."""
-    line = next(
-        line for line in installer.splitlines()
-        if 'install -d' in line and '"${INSTALL_DIR}/storage"' in line
-    )
-    assert "-o \"${APP_USER}\"" in line
-    assert "-g \"${APP_GROUP}\"" in line
+    # Made by portal_directory, which owns it without following a link.
+    assert 'portal_directory "${INSTALL_DIR}/storage"' in installer
+    body = installer[installer.index("portal_directory() {"):]
+    assert 'chown -h "${APP_USER}:${APP_GROUP}"' in body[:body.index("\n}")]
 
 
 def test_the_staging_directory_comes_with_it(installer):
@@ -435,7 +433,7 @@ trap - ERR EXIT
 step(){{ :; }}; info(){{ :; }}; warn(){{ :; }}
 detect_package_manager(){{ :; }}; bootstrap_packages(){{ :; }}; install_packages(){{ :; }}
 ensure_writable_directories(){{ :; }}; chown(){{ :; }}
-REPO_URL={origin}; BRANCH=main; INSTALL_DIR={live}; BOOTSTRAP_DIR={tmp_path}/bootstrap
+REPO_URL={origin}; BRANCH=main; INSTALL_DIR={live}; BOOTSTRAP_PARENT={tmp_path}/installer
 ORIGINAL_ARGS=()
 ( bootstrap_self_update )
 echo "live-after-bootstrap=$(git -C {live} rev-parse HEAD)"

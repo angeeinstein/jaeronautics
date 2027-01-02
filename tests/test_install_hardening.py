@@ -119,9 +119,10 @@ class TestALinkWhereThePortalWrites:
 
 def test_the_installers_copy_of_itself_is_in_a_private_directory():
     text = INSTALLER.read_text(encoding="utf-8")
-    assert 'BOOTSTRAP_PARENT="/var/lib/${APP_NAME}/installer"' in text
-    assert 'install -d -o root -g root -m 0700 "${BOOTSTRAP_PARENT}"' in text
-    assert "/tmp/${APP_NAME}-installer-bootstrap" not in text
+    assert 'BOOTSTRAP_PARENT="${BOOTSTRAP_PARENT:-/var/lib/${APP_NAME}/installer}"' in text
+    # The old fixed path is only ever removed (a copy an older installer left), never made.
+    assert 'BOOTSTRAP_DIR="/tmp' not in text
+    assert text.count("/tmp/${APP_NAME}-installer-bootstrap") == 1
     assert 'BOOTSTRAP_COPY_DIR="${bootstrap_target}"' in text  # the copy knows it is one, to clean up
 
 
@@ -182,3 +183,91 @@ class TestUninstallingAndRestoring:
     def test_skip_db_backup_goes_on_without_it(self, lib, bin_dir, tmp_path):
         result = self._copy(lib, bin_dir, tmp_path, "exit 2", SKIP_DB_BACKUP="1")
         assert result.returncode == 0 and "--skip-db-backup" in result.stdout
+
+
+class TestReviewRound:
+    """What the reviews of the batch found."""
+
+    def test_a_value_over_several_lines_is_kept_whole(self, lib, bin_dir, tmp_path):
+        env = tmp_path / ".env"
+        env.write_text('export MAIL_NOTE="line one\nline two"\nMAIL_ACCOUNTS_JSON=\'[{"a":\n1}]\'\n'
+                       "PEM='-----BEGIN\nMIIB=xx\n-----END'\nTEST_SERVER=1\n")
+
+        result = run(lib, bin_dir, TestTheEnvironmentFile.SCRIPT, ENVF=str(env))
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        kept = env.read_text().split("# Kept from before", 1)[1]
+        assert 'export MAIL_NOTE="line one\nline two"' in kept
+        assert "PEM='-----BEGIN\nMIIB=xx\n-----END'" in kept
+        assert "TEST_SERVER=1" in kept
+        # A value the installer writes itself, over two lines, is left out whole.
+        assert '"a"' not in kept and "1}]" not in kept
+        # And the file still reads in bash.
+        assert subprocess.run(["bash", "-n", str(env)]).returncode == 0
+
+    def test_the_private_directory_is_checked_before_use(self, lib, bin_dir, tmp_path):
+        target = tmp_path / "elsewhere"
+        target.mkdir()
+        link = tmp_path / "installer"
+        link.symlink_to(target)
+        script = ('detect_package_manager(){ :; }; bootstrap_packages(){ :; }; install_packages(){ :; }; '
+                  'fall_back_from_gone_branch(){ :; }; INSTALL_DIR=/nowhere; bootstrap_self_update')
+
+        result = run(lib, bin_dir, script, BOOTSTRAP_PARENT=str(link))
+
+        assert result.returncode == 1 and "is a link" in result.stdout
+        assert oct(target.stat().st_mode & 0o777) != "0o700"  # its target untouched
+
+    def test_one_open_to_others_is_refused(self, lib, bin_dir, tmp_path):
+        parent = tmp_path / "installer"
+        parent.mkdir(mode=0o755)
+        parent.chmod(0o755)
+        script = ('detect_package_manager(){ :; }; bootstrap_packages(){ :; }; install_packages(){ :; }; '
+                  'fall_back_from_gone_branch(){ :; }; INSTALL_DIR=/nowhere; bootstrap_self_update')
+
+        result = run(lib, bin_dir, script, BOOTSTRAP_PARENT=str(parent))
+
+        assert result.returncode == 1 and "mode 700" in result.stdout
+
+    def test_one_missing_answer_from_github_does_not_stop_an_update(self, lib, bin_dir, tmp_path):
+        # curl fails four times, then CI's answer comes.
+        (bin_dir / "curl").write_text(textwrap.dedent(f"""\
+            #!/usr/bin/env bash
+            n=$(cat "{tmp_path}/n" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "{tmp_path}/n"
+            (( n <= 4 )) && exit 22
+            echo '{{"workflow_runs": [{{"path": ".github/workflows/ci.yml", "event": "push", "run_number": 1,
+                   "status": "completed", "conclusion": "success"}}]}}'
+            """))
+        (bin_dir / "curl").chmod(0o755)
+        (bin_dir / "sleep").write_text("#!/usr/bin/env bash\n")
+        (bin_dir / "sleep").chmod(0o755)
+
+        result = run(lib, bin_dir, "MODE=update; wait_for_ci o/r " + "a" * 40 + "; echo WENT-ON")
+
+        assert result.returncode == 0 and "WENT-ON" in result.stdout, result.stdout
+
+    def test_five_in_a_row_do(self, lib, bin_dir, tmp_path):
+        (bin_dir / "curl").write_text("#!/usr/bin/env bash\nexit 22\n")
+        (bin_dir / "curl").chmod(0o755)
+        (bin_dir / "sleep").write_text("#!/usr/bin/env bash\n")
+        (bin_dir / "sleep").chmod(0o755)
+
+        result = run(lib, bin_dir, "MODE=update; wait_for_ci o/r " + "a" * 40 + "; echo WENT-ON")
+
+        assert result.returncode == 1 and "WENT-ON" not in result.stdout
+
+    def test_a_fresh_install_goes_on_without_githubs_answer(self, lib, bin_dir, tmp_path):
+        (bin_dir / "curl").write_text("#!/usr/bin/env bash\nexit 22\n")
+        (bin_dir / "curl").chmod(0o755)
+
+        result = run(lib, bin_dir, "MODE=install; wait_for_ci o/r " + "a" * 40 + "; echo WENT-ON")
+
+        assert "WENT-ON" in result.stdout and "a fresh install goes on" in result.stdout
+
+    def test_uninstall_keeps_the_copy_before_removing_anything(self):
+        text = INSTALLER.read_text(encoding="utf-8")
+        body = text[text.index("uninstall_everything() {"):]
+        body = body[:body.index("\n}\n")]
+        copy = body.index('keep_database_copy "before-uninstall"')
+        assert body.index("confirm_uninstall") < copy < body.index("systemctl disable")
+        assert copy < body.index("rm -rf") and copy < body.index("certbot delete")
