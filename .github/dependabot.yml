@@ -48,6 +48,11 @@ updates:
       # with it: its new majors would otherwise wait for a person forever.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # jsdom 31.3.0 breaks Vitest 5.1.2 reading uploaded files in tests
+      # ("Vitest cannot read the bytes of a jsdom Blob"); 31.2.0 works. Drop
+      # this once a Vitest release handles it.
+      - dependency-name: "jsdom"
+        versions: ["31.3.0"]
 
   # The actions CI runs. Named by major version only, so every update is a
   # major one -- merged too when CI, which runs it, passes.
