@@ -16,7 +16,11 @@ DEFAULT_RATELIMIT_STORAGE_URI="redis://127.0.0.1:6379/0"
 STATE_DIR="/etc/jaeronautics"
 STATE_FILE="${STATE_DIR}/install.conf"
 BACKUP_DIR="/var/backups/${APP_NAME}"
-BOOTSTRAP_DIR="/tmp/${APP_NAME}-installer-bootstrap"
+# The installer's copy of itself goes in a directory of its own, made anew for
+# each run under this one, which only root can reach: a fixed path in /tmp
+# let another account put its own install.sh there first, for root to run.
+BOOTSTRAP_PARENT="/var/lib/${APP_NAME}/installer"
+BOOTSTRAP_DIR="${BOOTSTRAP_COPY_DIR:-}"
 RUNTIME_BACKUP_KEEP="${RUNTIME_BACKUP_KEEP:-3}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -1515,8 +1519,14 @@ bootstrap_self_update() {
     # -- before the wait for CI, and before the jobs are paused -- had them
     # run the new code on the old packages and database, and left it there
     # when CI failed. ensure_repo_present moves INSTALL_DIR, after the pause.
-    local bootstrap_target="${BOOTSTRAP_DIR}"
-    rm -rf "${BOOTSTRAP_DIR}" 2>/dev/null || true
+    install -d -o root -g root -m 0700 "${BOOTSTRAP_PARENT}"
+    [[ -d "${BOOTSTRAP_PARENT}" && ! -L "${BOOTSTRAP_PARENT}" ]] \
+        || die "${BOOTSTRAP_PARENT} is not a directory of its own; not putting the installer there."
+    # Copies a run left behind (it stopped before cleaning up).
+    rm -rf "${BOOTSTRAP_PARENT}"/copy.* 2>/dev/null || true
+    local bootstrap_target
+    bootstrap_target="$(mktemp -d "${BOOTSTRAP_PARENT}/copy.XXXXXX")"
+    BOOTSTRAP_DIR="${bootstrap_target}"
 
     if [[ -z "${PRE_UPDATE_REVISION}" && -d "${INSTALL_DIR}/.git" ]]; then
         PRE_UPDATE_REVISION="$(git_in_dir "${INSTALL_DIR}" rev-parse HEAD 2>/dev/null || printf '')"
@@ -1530,6 +1540,7 @@ bootstrap_self_update() {
     local status=0
     env \
         SELF_REEXEC_MARKER=1 \
+        BOOTSTRAP_COPY_DIR="${bootstrap_target}" \
         BOOTSTRAP_MODE="${MODE}" \
         BOOTSTRAP_REPO_URL="${REPO_URL}" \
         BOOTSTRAP_BRANCH="${BRANCH}" \
@@ -1647,8 +1658,24 @@ ensure_repo_present() {
 # update over a tree where the running application had already made it.
 ensure_writable_directories() {
     install -d -o "${APP_USER}" -g "${APP_GROUP}" -m 0750 "${INSTALL_DIR}/storage"
-    install -d -o "${APP_USER}" -g "${APP_GROUP}" -m 0750 \
-        "${INSTALL_DIR}/storage/forum_avatar_staging"
+    portal_directory "${INSTALL_DIR}/storage/forum_avatar_staging"
+}
+
+# A directory inside storage/, which the portal writes: it could have put a
+# link there, and install -d follows links -- root would then make, or hand
+# the portal, a directory anywhere. A link is removed; the directory is made
+# without following one (mkdir), and owned without following one (chown -h).
+portal_directory() {
+    local path="$1"
+    if [[ -L "${path}" ]]; then
+        warn "${path} was a link, not a directory; removed, and made a directory again."
+        rm -f "${path}"
+    fi
+    if [[ ! -e "${path}" ]]; then
+        mkdir -m 0750 "${path}"
+    fi
+    [[ -d "${path}" && ! -L "${path}" ]] || die "${path} is not a directory; not handing it to ${APP_USER}."
+    chown -h "${APP_USER}:${APP_GROUP}" "${path}"
 }
 
 ensure_virtualenv() {
@@ -4276,7 +4303,7 @@ FLUSH PRIVILEGES;" || true
 }
 
 cleanup_bootstrap_dir() {
-    if [[ "${SCRIPT_DIR}" == "${BOOTSTRAP_DIR}" && "${INSTALL_DIR}" != "${BOOTSTRAP_DIR}" ]]; then
+    if [[ -n "${BOOTSTRAP_DIR}" && "${SCRIPT_DIR}" == "${BOOTSTRAP_DIR}" && "${INSTALL_DIR}" != "${BOOTSTRAP_DIR}" ]]; then
         rm -rf "${BOOTSTRAP_DIR}"
     fi
 }

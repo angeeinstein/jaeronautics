@@ -84,3 +84,42 @@ class TestTheEnvironmentFile:
 
         assert result.returncode == 0, result.stdout + result.stderr
         assert "Kept from before" not in env.read_text()
+
+
+class TestALinkWhereThePortalWrites:
+    """storage/ is the portal's to write: a link it planted there must not make root hand over a
+    directory elsewhere."""
+
+    def test_a_link_is_replaced_by_a_directory_and_the_target_left_alone(self, lib, bin_dir, tmp_path):
+        target = tmp_path / "etc-somewhere"
+        target.mkdir()
+        staging = tmp_path / "storage" / "forum_avatar_staging"
+        staging.parent.mkdir()
+        staging.symlink_to(target)
+
+        result = run(lib, bin_dir, f'APP_USER=portal; APP_GROUP=portal; portal_directory "{staging}"')
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert staging.is_dir() and not staging.is_symlink()
+        assert "was a link" in result.stdout
+        calls = (tmp_path / "calls").read_text()
+        assert f"chown -h portal:portal {staging}" in calls and str(target) not in calls
+
+    def test_an_existing_directory_is_only_owned(self, lib, bin_dir, tmp_path):
+        staging = tmp_path / "forum_avatar_staging"
+        staging.mkdir()
+        (staging / "waiting.png").write_text("x")
+
+        result = run(lib, bin_dir, f'APP_USER=portal; APP_GROUP=portal; portal_directory "{staging}"')
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert (staging / "waiting.png").exists()
+        assert "chown -h portal:portal" in (tmp_path / "calls").read_text()
+
+
+def test_the_installers_copy_of_itself_is_in_a_private_directory():
+    text = INSTALLER.read_text(encoding="utf-8")
+    assert 'BOOTSTRAP_PARENT="/var/lib/${APP_NAME}/installer"' in text
+    assert 'install -d -o root -g root -m 0700 "${BOOTSTRAP_PARENT}"' in text
+    assert "/tmp/${APP_NAME}-installer-bootstrap" not in text
+    assert 'BOOTSTRAP_COPY_DIR="${bootstrap_target}"' in text  # the copy knows it is one, to clean up

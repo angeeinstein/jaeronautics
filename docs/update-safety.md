@@ -18,7 +18,8 @@ disk, the old app still running and reading the dropped column, until the fix
 ## How an update runs today (`install.sh`, `install_or_update`)
 
 0. `bootstrap_self_update` -- the installer fetches the branch into a copy of
-   its own (`/tmp/jaeronautics-installer-bootstrap`) and runs the new
+   its own (a fresh directory under `/var/lib/jaeronautics/installer`, only
+   root can reach it) and runs the new
    `install.sh` from there. Until 2026-10-11 it moved the live checkout here
    already -- before the wait for CI and before the jobs were paused, so the
    jobs ran the new code on the old packages and database, and a failed CI

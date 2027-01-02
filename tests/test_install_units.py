@@ -167,7 +167,9 @@ def test_the_bootstrap_never_moves_the_live_checkout(installer):
     so waiting for CI, or CI failing, leaves the running code alone."""
     body = _function(installer, "bootstrap_self_update")
     assert 'bootstrap_target="${INSTALL_DIR}"' not in body
-    assert 'sync_repo_to_dir "${bootstrap_target}"' in body and 'bootstrap_target="${BOOTSTRAP_DIR}"' in body
+    assert 'sync_repo_to_dir "${bootstrap_target}"' in body
+    # A directory made anew for the run, under one only root can reach -- not a fixed path in /tmp.
+    assert 'bootstrap_target="$(mktemp -d "${BOOTSTRAP_PARENT}/copy.XXXXXX")"' in body
     assert 'BOOTSTRAP_TARGET_REVISION="${TARGET_REVISION}"' in body
     # and the live checkout is moved to exactly the revision CI was asked about
     assert 'reset --hard "${TARGET_REVISION}"' in _function(installer, "ensure_repo_present")
