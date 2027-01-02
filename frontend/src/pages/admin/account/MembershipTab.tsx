@@ -74,8 +74,13 @@ export function MembershipTab({ account }: { account: Account }) {
             ],
             ['Private address', membership.email_private],
             ['Kind', membership.category_label],
-            ['Year group', membership.year_group],
-            ['Company', membership.company_name],
+            // Where the kind asks for it, or one is stored (a member who changed kind keeps it).
+            ...(membership.asks_year_group || membership.year_group
+              ? ([['Year group', membership.year_group]] as [string, string | null][])
+              : []),
+            ...(membership.asks_company_name || membership.company_name
+              ? ([['Company', membership.company_name]] as [string, string | null][])
+              : []),
             ['Payment', membership.payment_status_label],
             [
               'Paid until',

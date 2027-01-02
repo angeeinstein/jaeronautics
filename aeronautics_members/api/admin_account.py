@@ -27,6 +27,7 @@ from ..services import account_admin as actions
 from ..services import account_directory as directory
 from ..services.access import assignable_roles, describe_account_disable, describe_role_change
 from ..services.audit import about_user, redact_sensitive_audit_value
+from ..member_categories import asks_company_name, shows_year_group
 from ..services.membership import PAYMENT_STATUS_LABELS, payment_being_retried, renewal_shown_on
 from ..services.periods import paid_until
 from ..services.privacy import describe_deletion_impact, refresh_subscription_state_before_deletion
@@ -71,6 +72,9 @@ class Membership(Model):
     year_group: str | None
     #: The company a partner member joins for.
     company_name: str | None
+    #: Whether the kind asks for these: the page lists each where it does, or one is stored.
+    asks_year_group: bool = True
+    asks_company_name: bool = True
     state: MembershipState
     payment_status: str
     payment_status_label: str
@@ -255,6 +259,8 @@ def _membership(user):
         category_label=str(CATEGORY_LABELS.get(member.member_category, member.member_category)),
         year_group=member.year_group,
         company_name=member.company_name,
+        asks_year_group=shows_year_group(member.member_category),
+        asks_company_name=asks_company_name(member.member_category),
         state=directory.membership_state_of(user),
         payment_status=member.payment_status,
         payment_status_label=PAYMENT_STATUS_LABELS.get(member.payment_status,
