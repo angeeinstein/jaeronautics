@@ -255,3 +255,30 @@ def test_somebody_made_lead_at_that_moment_is_not_removed(app):
         # Appointed first: the removal, waiting for the team's lock, sees a lead and refuses.
         assert lead and not ended, f"round {round_}: a lead removed by Remove members ({outcomes})"
         assert isinstance(outcomes[1], ConflictError), outcomes
+
+
+def test_a_backup_is_one_moment_of_the_database(app, tmp_path):
+    """The backup copies the tables one after another. What commits while it does -- a signup, a
+    payment -- must be in all of them or in none: from one snapshot, not the portal's READ
+    COMMITTED, under which a later table would see a later moment."""
+    from aeronautics_members.db_models import Setting
+    from aeronautics_members.services import backup
+
+    tables = [table.name for table in backup._reflect().sorted_tables]
+    assert "setting" in tables and tables.index("setting") > 0
+    before = db.session.scalar(db.select(db.func.count()).select_from(Setting))
+    done = []
+
+    def meanwhile(step, message):
+        # After the first table: somebody else commits, in a table still to be copied.
+        if step == "database" and message.endswith("rows") and not done:
+            done.append(True)
+            with db.engine.begin() as other:
+                other.execute(db.insert(Setting).values(key="written_meanwhile", value="x"))
+
+    target = tmp_path / "snapshot.jabackup"
+    backup.create_backup(target, "a long enough passphrase", progress=meanwhile)
+
+    assert done
+    contents = backup.inspect_backup(target, "a long enough passphrase")["contents"]
+    assert contents["tables"]["setting"] == before

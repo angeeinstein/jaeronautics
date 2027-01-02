@@ -368,6 +368,23 @@ def _storage_files():
     return files
 
 
+@contextmanager
+def _snapshot_connection():
+    """A connection whose reads all see the database as it was at the first: the tables are
+    copied one after another, and what commits meanwhile -- a signup, a payment -- must be in all
+    of them or in none. The portal's READ COMMITTED (app.py) would let each table see a later
+    moment, a child row without its parent; so on MariaDB this one transaction reads in
+    REPEATABLE READ, from one consistent snapshot."""
+    with db.engine.connect() as connection:
+        if connection.dialect.name in ("mysql", "mariadb"):
+            connection = connection.execution_options(isolation_level="REPEATABLE READ")
+            connection.exec_driver_sql("START TRANSACTION WITH CONSISTENT SNAPSHOT")
+        try:
+            yield connection
+        finally:
+            connection.rollback()
+
+
 def create_backup(destination, passphrase, *, created_by=None, progress=None):
     """Write an encrypted backup to ``destination`` and check it.
 
@@ -407,7 +424,7 @@ def create_backup(destination, passphrase, *, created_by=None, progress=None):
                 metadata = _reflect()
                 tables = metadata.sorted_tables
                 report("database", f"Copying the database ({len(tables)} tables)")
-                with db.engine.connect() as connection:
+                with _snapshot_connection() as connection:
                     for table in tables:
                         data, count = _table_lines(connection, table)
                         _add_bytes(archive, f"database/{table.name}.jsonl", data)
