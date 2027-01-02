@@ -2230,8 +2230,30 @@ collect_configuration() {
     fi
 }
 
+# The keys write_env_file writes. Any other line of .env -- TEST_SERVER=1,
+# MEMBERSHIP_TIMEZONE, a key set by hand -- is kept as it was: every update
+# used to drop them (the test server lost its bar and its email note).
+ENV_MANAGED_KEYS=(
+    SECRET_KEY LANGUAGES DB_HOST DB_NAME DB_USER DB_PASSWORD DB_PORT
+    STRIPE_SECRET_KEY STRIPE_PUBLISHABLE_KEY STRIPE_PRICE_ID STRIPE_WEBHOOK_SECRET
+    PUBLIC_BASE_URL RATELIMIT_STORAGE_URI MAIL_ACCOUNTS_JSON UPDATE_STATE_DIR UPDATE_RUNNER_DIR
+)
+
+# The lines of the present .env whose key the installer does not write, as they are.
+env_lines_kept() {
+    [[ -f "${ENV_FILE}" ]] || return 0
+    local managed=" ${ENV_MANAGED_KEYS[*]} " line
+    while IFS= read -r line || [[ -n "${line}" ]]; do
+        [[ "${line}" =~ ^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)= ]] || continue
+        [[ "${managed}" == *" ${BASH_REMATCH[2]} "* ]] && continue
+        printf '%s\n' "${line}"
+    done < "${ENV_FILE}"
+}
+
 write_env_file() {
     step "Writing application environment file"
+    local kept
+    kept="$(env_lines_kept)"
     local public_scheme="http"
     local public_base_url=""
 
@@ -2266,6 +2288,10 @@ MAIL_ACCOUNTS_JSON=$(dotenv_quote "${MAIL_ACCOUNTS_JSON}")
 UPDATE_STATE_DIR=$(dotenv_quote "${UPDATE_STATE_DIR}")
 UPDATE_RUNNER_DIR=$(dotenv_quote "${UPDATE_RUNNER_DIR}")
 EOF
+    if [[ -n "${kept}" ]]; then
+        printf '\n# Kept from before: set by hand, not written by the installer.\n%s\n' "${kept}" >> "${ENV_FILE}"
+        info "Kept $(printf '%s\n' "${kept}" | wc -l) line(s) of .env the installer does not write."
+    fi
 
     chown root:"${APP_GROUP}" "${ENV_FILE}"
     chmod 640 "${ENV_FILE}"
