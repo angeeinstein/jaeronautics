@@ -123,3 +123,62 @@ def test_the_installers_copy_of_itself_is_in_a_private_directory():
     assert 'install -d -o root -g root -m 0700 "${BOOTSTRAP_PARENT}"' in text
     assert "/tmp/${APP_NAME}-installer-bootstrap" not in text
     assert 'BOOTSTRAP_COPY_DIR="${bootstrap_target}"' in text  # the copy knows it is one, to clean up
+
+
+class TestUninstallingAndRestoring:
+    """Uninstalling dropped the database without a word, a restore replaced it without a copy."""
+
+    def test_uninstall_without_a_terminal_removes_nothing(self, lib, bin_dir, tmp_path):
+        result = subprocess.run(
+            ["setsid", "bash", "-c", f'set -Eeuo pipefail; source "{lib}"; NONINTERACTIVE=0; DOMAIN=members.test; '
+             'confirm_uninstall; echo GOING-ON'],
+            capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
+            env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"},
+        )
+        assert result.returncode == 1 and "GOING-ON" not in result.stdout
+        assert "nothing was removed" in result.stdout
+
+    def test_yes_is_the_confirmation_where_nobody_can_type(self, lib, bin_dir):
+        result = run(lib, bin_dir, "NONINTERACTIVE=1; DOMAIN=members.test; confirm_uninstall; echo GOING-ON")
+        assert "GOING-ON" in result.stdout
+
+    def test_uninstall_keeps_a_copy_before_the_database_goes(self):
+        text = INSTALLER.read_text(encoding="utf-8")
+        body = text[text.index("uninstall_everything() {"):]
+        body = body[:body.index("\n}\n")]
+        assert body.index("confirm_uninstall") < body.index("DROP DATABASE")
+        assert body.index('keep_database_copy "before-uninstall"') < body.index("DROP DATABASE")
+
+    def test_a_restore_keeps_a_copy_before_the_portal_stops(self):
+        text = INSTALLER.read_text(encoding="utf-8")
+        body = text[text.index("restore_from_backup() {"):]
+        body = body[:body.index("\n}\n")]
+        assert body.index('keep_database_copy "before-restore"') < body.index("Stopping the portal while it is restored")
+        assert body.index('keep_database_copy "before-restore"') < body.index("restore-backup")
+
+    def _copy(self, lib, bin_dir, tmp_path, dump_body, **env):
+        (bin_dir / "mariadb-dump").write_text(f"#!/usr/bin/env bash\n{dump_body}\n")
+        (bin_dir / "mariadb-dump").chmod(0o755)
+        return run(lib, bin_dir, f'BACKUP_DIR="{tmp_path}/backups"; DB_NAME=portal; DB_USER=u; DB_PASSWORD=p; '
+                   'keep_database_copy before-uninstall; echo "KEPT=$KEPT_DB_COPY"', **env)
+
+    def test_the_copy_is_kept_out_of_the_update_pruning(self, lib, bin_dir, tmp_path):
+        result = self._copy(lib, bin_dir, tmp_path, "echo '-- MariaDB dump'; echo 'CREATE TABLE x (id int);'")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        [kept] = list((tmp_path / "backups").glob("kept-*-db-before-uninstall-*.sql.gz"))
+        assert f"KEPT={kept}" in result.stdout
+        assert oct(kept.stat().st_mode & 0o777) == "0o600"
+        # prune_old_runtime_backups removes "<app>-*" beyond the newest three: not these.
+        assert not kept.name.startswith("jaeronautics-")
+
+    def test_a_failed_copy_stops_before_anything_is_removed(self, lib, bin_dir, tmp_path):
+        result = self._copy(lib, bin_dir, tmp_path, "exit 2")
+
+        assert result.returncode == 1 and "KEPT=" not in result.stdout
+        assert "nothing was changed" in result.stdout
+        assert not list((tmp_path / "backups").glob("kept-*"))
+
+    def test_skip_db_backup_goes_on_without_it(self, lib, bin_dir, tmp_path):
+        result = self._copy(lib, bin_dir, tmp_path, "exit 2", SKIP_DB_BACKUP="1")
+        assert result.returncode == 0 and "--skip-db-backup" in result.stdout

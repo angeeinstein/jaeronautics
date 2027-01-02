@@ -87,6 +87,8 @@ UPDATE_RUNNER_SCRIPT="/usr/local/lib/jaeronautics/update-runner.sh"
 # something concrete to go back to.
 ROLLBACK_FILE="${STATE_DIR}/rollback.conf"
 SKIP_DB_BACKUP="${SKIP_DB_BACKUP:-0}"
+# Where keep_database_copy put the database before an uninstall or a restore.
+KEPT_DB_COPY=""
 LAST_DB_BACKUP_FILE=""
 UPDATE_STATE_DIR="/var/lib/jaeronautics/updates"
 # The update runner's own files (lock, status, log): root's, read by the app.
@@ -4120,6 +4122,7 @@ restore_from_backup() {
         MODE="restore"
     else
         source_existing_env
+        RESTORING_OVER_EXISTING=1
     fi
 
     local passphrase=""
@@ -4129,6 +4132,14 @@ restore_from_backup() {
     else
         has_tty || die "No terminal to ask for the backup passphrase. Pass --passphrase-file FILE."
         prompt_value passphrase "Passphrase of the backup" "" 1 1
+    fi
+
+    # The database it replaces, kept first -- a restore of the wrong file was
+    # otherwise the end of what was there. Before the portal stops, so a copy
+    # that fails leaves it running (--single-transaction reads one moment).
+    if [[ "${RESTORING_OVER_EXISTING:-0}" == "1" ]]; then
+        step "Keeping a copy of the database it replaces"
+        keep_database_copy "before-restore"
     fi
 
     # The portal's own user does the restore, reading a copy it owns: the
@@ -4188,12 +4199,61 @@ PY
     success "Restored. Background jobs are paused: sign in with an account from the backup, then review and resume them under Settings > Maintenance > Backup & Restore."
 }
 
+# A copy of the database, kept before something drops or replaces it
+# (uninstall, restore): under BACKUP_DIR with a name the pruning of update
+# backups leaves alone. Without it the step does not go on, unless
+# --skip-db-backup says losing the data is accepted.
+keep_database_copy() {
+    local why="$1" dump_client file
+    [[ -n "${DB_NAME:-}" ]] || return 0
+    mkdir -p "${BACKUP_DIR}"
+    chmod 700 "${BACKUP_DIR}" 2>/dev/null || true
+    file="${BACKUP_DIR}/kept-${APP_NAME}-db-${why}-$(date +%Y%m%d%H%M%S).sql.gz"
+    if ! dump_client="$(db_dump_client 2>/dev/null)"; then
+        if [[ "${SKIP_DB_BACKUP:-0}" == "1" ]]; then
+            warn "No mariadb-dump or mysqldump: no copy of the database kept, as --skip-db-backup says."
+            return 0
+        fi
+        die "Neither mariadb-dump nor mysqldump is installed, so no copy of the database can be kept first; nothing was changed. Install one, or re-run with --skip-db-backup if losing the data is accepted."
+    fi
+    set_db_conn_args "${DB_HOST:-127.0.0.1}" "${DB_PORT:-3306}" "${DB_USER:-}" "${DB_PASSWORD:-}"
+    if "${dump_client}" "${DB_CONN_ARGS[@]}" --single-transaction --quick --skip-lock-tables \
+         --routines --triggers --default-character-set=utf8mb4 "${DB_NAME}" | gzip -c > "${file}"; then
+        chmod 600 "${file}"
+        KEPT_DB_COPY="${file}"
+        info "A copy of the database is kept in ${file}."
+    else
+        rm -f "${file}" 2>/dev/null || true
+        if [[ "${SKIP_DB_BACKUP:-0}" == "1" ]]; then
+            warn "The copy of the database failed; going on, as --skip-db-backup says."
+            return 0
+        fi
+        die "The copy of the database failed, so nothing was changed. Fix it, or re-run with --skip-db-backup if losing the data is accepted."
+    fi
+}
+
+# Uninstalling drops the database: asked first -- the domain typed -- unless
+# --yes. It dropped it without a word.
+confirm_uninstall() {
+    [[ "${NONINTERACTIVE}" == "1" ]] && return 0
+    has_tty || die "No terminal to confirm the uninstall on; nothing was removed. Run it in a terminal, or with --yes."
+    local expected="${DOMAIN:-}" typed=""
+    if [[ -z "${expected}" || "${expected}" == "_" ]]; then
+        expected="uninstall"
+    fi
+    warn "This removes the portal, its configuration and its database (a copy of the database is kept first)."
+    tty_print "${COLOR_MAGENTA}?${COLOR_RESET} Type ${expected} to uninstall: "
+    IFS= read -r typed < /dev/tty || true
+    [[ "${typed}" == "${expected}" ]] || die "Not confirmed; nothing was removed."
+}
+
 uninstall_everything() {
     step "Uninstalling ${APP_NAME}"
 
     if [[ -f "${ENV_FILE}" ]]; then
         source_existing_env
     fi
+    confirm_uninstall
 
     if [[ -f "${BILLING_RECONCILE_TIMER_FILE}" ]]; then
         systemctl disable --now "${SERVICE_NAME}-billing-reconcile.timer" || true
@@ -4283,6 +4343,7 @@ uninstall_everything() {
     if [[ "${DB_HOST:-127.0.0.1}" == "127.0.0.1" || "${DB_HOST:-localhost}" == "localhost" ]]; then
         detect_db_service_name
         ensure_systemd_service "${DB_SERVICE_NAME}"
+        keep_database_copy "before-uninstall"
         run_db_sql "
 DROP DATABASE IF EXISTS \`${DB_NAME:-$DEFAULT_DB_NAME}\`;
 DROP USER IF EXISTS '${DB_USER:-$DEFAULT_DB_USER}'@'localhost';
@@ -4302,6 +4363,9 @@ FLUSH PRIVILEGES;" || true
     fi
 
     success "Uninstall completed. Packages such as nginx, MariaDB, Python, and git were left installed on the system."
+    if [[ -n "${KEPT_DB_COPY:-}" ]]; then
+        info "The database, as it was, is in ${KEPT_DB_COPY}."
+    fi
 }
 
 cleanup_bootstrap_dir() {

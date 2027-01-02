@@ -1497,7 +1497,15 @@ sudo ./install.sh --restore /path/to/portal-backup-20261001-101500.jabackup
   for a first admin account: the backup brings its own, and one made now would
   be deleted by the restore anyway.
 - **On an existing installation** it replaces everything there — every
-  account, including any made while installing.
+  account, including any made while installing. The database it replaces is
+  kept first, in `/var/backups/jaeronautics/kept-jaeronautics-db-before-restore-….sql.gz`
+  (a name the pruning of update backups leaves alone); if that copy fails,
+  nothing is changed and the portal keeps running.
+
+**Uninstalling** (`--mode uninstall`) asks for the domain to be typed (or
+`--yes`), and keeps a copy of the database in
+`/var/backups/jaeronautics/kept-jaeronautics-db-before-uninstall-….sql.gz`
+before dropping it. `--skip-db-backup` goes on without either copy.
 
 It asks for the passphrase (`--passphrase-file FILE` for a run without a
 terminal), stops the portal, restores the database, files and `.env` values,
