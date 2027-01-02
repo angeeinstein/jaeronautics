@@ -325,6 +325,7 @@ function Install({
         <PresenceNote />
         <Group gap="md">
           <ConfirmButton
+            weight="careful"
             color="brand"
             confirmLabel="Yes, install"
             disabled={
@@ -437,6 +438,7 @@ function Rollback({
           />
           <Group>
             <ConfirmButton
+              weight="serious"
               confirmLabel="Yes, go back"
               disabled={!state.runner_installed || state.in_progress}
               loading={busy}

@@ -152,6 +152,7 @@ function Waiting({ slug, data }: { slug: string; data: RulesOut }) {
                   ) : null}
                   {draftId !== null ? (
                     <ConfirmButton
+                      weight="careful"
                       size="xs"
                       confirmLabel="Yes, delete"
                       loading={remove.isPending && remove.variables === draftId}

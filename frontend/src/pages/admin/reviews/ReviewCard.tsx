@@ -215,6 +215,7 @@ export function ReviewCard({
               {isPicture ? 'Approve and send to forum' : 'Approve'}
             </Button>
             <ConfirmButton
+              weight="careful"
               confirmLabel="Yes, reject"
               loading={reject.isPending}
               disabled={busy && !reject.isPending}

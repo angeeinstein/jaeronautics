@@ -255,6 +255,7 @@ function English({ text, onClose }: { text: WithEnglish; onClose: () => void }) 
           </Button>
           {removable ? (
             <ConfirmButton
+              weight="careful"
               confirmLabel="Yes, remove it"
               loading={remove.isPending}
               onConfirm={() => {
@@ -265,6 +266,7 @@ function English({ text, onClose }: { text: WithEnglish; onClose: () => void }) 
             </ConfirmButton>
           ) : null}
           <ConfirmButton
+            weight="careful"
             confirmLabel="Yes, translate"
             loading={again.isPending}
             onConfirm={() => {
@@ -332,6 +334,7 @@ function Correct({ text, onClose }: { text: InForceText; onClose: () => void }) 
             Cancel
           </Button>
           <ConfirmButton
+            weight="careful"
             confirmLabel="Yes, replace the text"
             disabled={!files.german}
             loading={correct.isPending}
@@ -632,6 +635,7 @@ export function Publish({
             Cancel
           </Button>
           <ConfirmButton
+            weight="serious"
             confirmLabel="Yes, publish"
             disabled={!effectiveFrom}
             loading={publish.isPending}
@@ -718,6 +722,7 @@ function NotInForce({ data }: { data: LegalOut }) {
                           </Button>
                         ) : null}
                         <ConfirmButton
+                          weight="careful"
                           size="xs"
                           confirmLabel="Yes, delete"
                           loading={remove.isPending && remove.variables === draftId}

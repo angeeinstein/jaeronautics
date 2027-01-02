@@ -220,6 +220,7 @@ function Refund({ holder }: { holder: CreditHolder }) {
         {holder.refundable_cents ? (
           <Group justify="flex-end">
             <ConfirmButton
+              weight="careful"
               variant="default"
               confirmLabel={`Yes, refund ${formatEuros(holder.refundable_cents)}`}
               loading={refund.isPending}

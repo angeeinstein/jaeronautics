@@ -13,7 +13,7 @@ import { ApiError, type Schemas } from '../api/client';
 import { AppLink } from '../app/AppLink';
 import { formatDateTime, plural } from '../lib/format';
 import { notifyDone, notifyFailed } from '../lib/notify';
-import { ConfirmButton } from './ConfirmButton';
+import { ConfirmButton, weightForRecipients } from './ConfirmButton';
 import { Pill } from './Pill';
 import { EmptyState } from './States';
 
@@ -140,6 +140,7 @@ export function MailingComposer({
           Send a test to me
         </Button>
         <ConfirmButton
+          weight={weightForRecipients(recipients)}
           confirmLabel={`Yes, send to ${people}`}
           disabled={!ready || !recipients || Boolean(blocked)}
           loading={sending.isPending}

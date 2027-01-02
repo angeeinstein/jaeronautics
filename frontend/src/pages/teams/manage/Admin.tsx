@@ -123,6 +123,7 @@ function FeeForm({ team }: { team: TeamOut }) {
         </Text>
         <Group justify="flex-end">
           <ConfirmButton
+            weight="serious"
             color="brand"
             confirmLabel="Yes, change the fee"
             loading={save.isPending}

@@ -133,6 +133,7 @@ function Now({ person, personKey }: { person: Person; personKey: readonly unknow
                 Approve
               </ConfirmButton>
               <ConfirmButton
+                weight="careful"
                 confirmLabel="Yes, not accept"
                 loading={decide.mutation.isPending && decide.mutation.variables === 'reject'}
                 onConfirm={() => {
@@ -162,6 +163,7 @@ function Now({ person, personKey }: { person: Person; personKey: readonly unknow
             />
             <Group>
               <ConfirmButton
+                weight="careful"
                 confirmLabel="Yes, remove"
                 disabled={!reason.trim()}
                 loading={remove.mutation.isPending}
@@ -220,6 +222,7 @@ function Permissions({
         />
         <Group>
           <ConfirmButton
+            weight="careful"
             color="brand"
             confirmLabel="Yes, change the permissions"
             disabled={sameLevels(levels, held)}

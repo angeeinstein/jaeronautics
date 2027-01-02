@@ -179,6 +179,7 @@ function TransferPanel({ money }: { money: TeamMoneyOut }) {
             </Text>
             <Group justify="flex-end">
               <ConfirmButton
+                weight="careful"
                 color="brand"
                 disabled={!cents}
                 loading={record.isPending}

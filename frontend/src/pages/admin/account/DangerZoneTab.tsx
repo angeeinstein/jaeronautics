@@ -78,6 +78,7 @@ function SwitchOff({ account }: { account: Account }) {
               flex="1 1 18rem"
             />
             <ConfirmButton
+              weight="careful"
               confirmLabel="Yes, deactivate"
               loading={change.isPending}
               onConfirm={() => {

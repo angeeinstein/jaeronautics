@@ -59,6 +59,7 @@ export function Announcement() {
         actions={
           data.status === 'sending' ? (
             <ConfirmButton
+              weight="careful"
               color="red"
               variant="default"
               confirmLabel="Yes, stop"

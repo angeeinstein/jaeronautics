@@ -424,6 +424,7 @@ function PersonStays({
                 </Button>
               )}
               <ConfirmButton
+                weight="careful"
                 size="xs"
                 confirmLabel="Yes, delete"
                 loading={remove.isPending && remove.variables.id === stay.id}

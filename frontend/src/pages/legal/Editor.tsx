@@ -473,6 +473,7 @@ function Workspace({ data, onReload }: { data: EditorOut; onReload: () => void }
             {saving === 'saved' ? <PdfLink href={data.pdf_url}>Preview PDF</PdfLink> : null}
             {correcting ? (
               <ConfirmButton
+                weight="careful"
                 confirmLabel="Yes, replace the text"
                 loading={correct.isPending}
                 disabled={saving === 'saved' || readOnly}

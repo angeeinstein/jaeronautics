@@ -4,6 +4,11 @@ import { notifications } from '@mantine/notifications';
 import { cleanup } from '@testing-library/react';
 import { afterEach } from 'vitest';
 
+import { confirmTiming } from '../components/ConfirmButton';
+
+// A second click confirms at once here; the wait has its own tests (ConfirmButton.test.tsx).
+confirmTiming.scale = 0;
+
 afterEach(() => {
   cleanup();
   // The notices live in one store for the whole run; at most three show at a

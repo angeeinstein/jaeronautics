@@ -180,6 +180,7 @@ function Form({ data }: { data: TranslationOut }) {
               <Group gap="sm">
                 <TryIt service="deepl" />
                 <ConfirmButton
+                  weight="careful"
                   size="xs"
                   confirmLabel="Yes, remove it"
                   onConfirm={() => {
@@ -219,6 +220,7 @@ function Form({ data }: { data: TranslationOut }) {
               <Group gap="sm">
                 <TryIt service="azure" />
                 <ConfirmButton
+                  weight="careful"
                   size="xs"
                   confirmLabel="Yes, remove it"
                   onConfirm={() => {
@@ -280,6 +282,7 @@ function Form({ data }: { data: TranslationOut }) {
                 {setUp.llm ? <TryIt service="llm" /> : null}
                 {keySet('llm') ? (
                   <ConfirmButton
+                    weight="careful"
                     size="xs"
                     confirmLabel="Yes, remove it"
                     onConfirm={() => {

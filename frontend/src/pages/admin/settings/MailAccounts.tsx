@@ -327,6 +327,7 @@ function AccountRow({ account, onEdit }: { account: Account; onEdit: () => void 
             Test
           </Button>
           <ConfirmButton
+            weight="careful"
             size="xs"
             confirmLabel="Yes, remove"
             loading={remove.isPending}
@@ -481,6 +482,7 @@ function MicrosoftConnection({ microsoft }: { microsoft: Microsoft }) {
               which="new"
               extra={
                 <ConfirmButton
+                  weight="careful"
                   size="xs"
                   confirmLabel="Yes, drop it"
                   loading={dropped.mutation.isPending}

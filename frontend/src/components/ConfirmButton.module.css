@@ -1,0 +1,41 @@
+/* The fill that shows when an armed button takes a click; flat, square, like the rest. */
+.root {
+  position: relative;
+  overflow: hidden;
+}
+
+.root[data-waiting] {
+  cursor: progress;
+}
+
+/* Without motion: no fill, the button dimmed until it is ready. */
+@media (prefers-reduced-motion: reduce) {
+  .root[data-waiting] {
+    opacity: 0.6;
+  }
+}
+
+.fill {
+  position: absolute;
+  inset: 0;
+  background: rgb(255 255 255 / 18%);
+  transform-origin: left center;
+  animation-name: confirm-fill;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+  pointer-events: none;
+}
+
+.label {
+  position: relative;
+}
+
+@keyframes confirm-fill {
+  from {
+    transform: scaleX(0);
+  }
+
+  to {
+    transform: scaleX(1);
+  }
+}

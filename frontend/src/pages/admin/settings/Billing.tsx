@@ -111,6 +111,7 @@ function Form({ data }: { data: BillingOut }) {
       {newPrice ? (
         <Group justify="flex-end">
           <ConfirmButton
+            weight="serious"
             color="brand"
             confirmLabel="Yes, change the price"
             loading={save.isPending}

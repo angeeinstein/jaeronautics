@@ -147,6 +147,7 @@ function Editor({ account, access }: { account: Account; access: Access }) {
       {locked ? null : (
         <Group>
           <ConfirmButton
+            weight="careful"
             color="brand"
             confirmLabel="Yes, change the access"
             disabled={unchanged}

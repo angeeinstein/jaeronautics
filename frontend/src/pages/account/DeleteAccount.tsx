@@ -105,6 +105,7 @@ function What({ token, impact }: { token: string; impact: Schemas['DeletionOut']
           </Button>
           {impact.is_last_admin ? null : (
             <ConfirmButton
+              weight="serious"
               color="red"
               variant="outline"
               confirmLabel="Yes, delete it"

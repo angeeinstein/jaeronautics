@@ -74,6 +74,7 @@ function Actions({ card, userId }: { card: Card; userId: number }) {
         </Button>
       ) : (
         <ConfirmButton
+          weight="careful"
           size="xs"
           variant="default"
           confirmLabel="Yes, block"
@@ -87,6 +88,7 @@ function Actions({ card, userId }: { card: Card; userId: number }) {
       )}
       {card.removed ? null : (
         <ConfirmButton
+          weight="careful"
           size="xs"
           variant="default"
           confirmLabel="Yes, remove"
