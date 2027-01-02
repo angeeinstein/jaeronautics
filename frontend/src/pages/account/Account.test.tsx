@@ -508,3 +508,26 @@ describe('my account: profile', () => {
     expect(within(region).queryByRole('button', { name: 'Send for review' })).not.toBeInTheDocument();
   });
 });
+
+describe('my account: billing details gone at Stripe', () => {
+  it('says so and reads the account again, so the page shows what the server settled', async () => {
+    const { calls } = show(
+      {
+        'POST /api/v1/account/billing': {
+          status: 409,
+          body: { error: { code: 'billing_gone', message: 'Your billing details are no longer there.' } },
+        },
+      },
+      '/account/membership',
+    );
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Manage billing' }));
+
+    expect(await screen.findByText('Your billing details are no longer there.')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(calls.filter((call) => new URL(call.url).pathname === '/api/v1/account').length).toBeGreaterThan(
+        1,
+      );
+    });
+  });
+});

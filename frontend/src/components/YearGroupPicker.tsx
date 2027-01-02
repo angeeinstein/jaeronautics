@@ -81,6 +81,9 @@ export function YearGroupPicker({
       <Radio.Group
         label="Programme"
         required={required}
+        // Marked refused (aria-invalid), without a message of its own -- the one below says it:
+        // so the form's focus after a refusal lands here (MembershipForm, the effect on refusals).
+        error={Boolean(error) && !unknown && !state.programme}
         value={unknown ? null : state.programme || null}
         onChange={(programme) => {
           update({ programme });
@@ -145,7 +148,14 @@ export function YearGroupPicker({
             }
           }}
         >
-          <Group gap="xs">
+          <Group
+            gap="xs"
+            role="radiogroup"
+            aria-label="Year you started"
+            aria-invalid={
+              (Boolean(error) && !unknown && !!state.programme && !state.year && !showEarlier) || undefined
+            }
+          >
             {recent.map((year) => (
               <Chip key={year} value={year} radius={0}>
                 {year}
@@ -164,6 +174,7 @@ export function YearGroupPicker({
         {showEarlier ? (
           <Select
             label="Year"
+            error={Boolean(error) && !state.year}
             data={earlier}
             searchable
             w={{ base: '100%', xs: 220 }}

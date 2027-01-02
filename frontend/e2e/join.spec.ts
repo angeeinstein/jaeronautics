@@ -67,6 +67,35 @@ test.describe('joining', () => {
     await expect(page.getByRole('textbox', { name: 'Company', exact: true })).toBeVisible();
   });
 
+  test('a refused programme and the terms box take the focus too', async ({ page }) => {
+    await page.goto('/join');
+
+    await pick(page, /^Student/);
+    await page.getByRole('radio', { name: 'Ms' }).check();
+    await fill(page, [
+      [/^First name/, 'Nora'],
+      [/^Last name/, 'Newcomer'],
+      [/^University email/, 'nora.focus@edu.fh-joanneum.at'],
+    ]);
+    await page.getByRole('button', { name: 'Continue' }).click();
+
+    // Only the programme is missing: its first option has the focus.
+    await expect(page.getByText('Please choose your programme and the year you started.')).toBeVisible();
+    await expect(
+      page
+        .getByRole('radiogroup', { name: /^Programme/ })
+        .getByRole('radio')
+        .first(),
+    ).toBeFocused();
+
+    // A programme without a year: the year's first option.
+    await page.getByRole('radio', { name: /^Aviation · Bachelor/ }).click();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(
+      page.getByRole('radiogroup', { name: 'Year you started' }).getByRole('radio').first(),
+    ).toBeFocused();
+  });
+
   test('a new member goes through the steps, sees what it costs, is signed in and goes on to pay', async ({
     page,
   }, testInfo) => {
@@ -108,6 +137,9 @@ test.describe('joining', () => {
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await howToPay(page);
+    // Not accepted yet: the box takes the focus.
+    await page.getByRole('button', { name: 'Join and continue to payment' }).click();
+    await expect(page.getByRole('checkbox')).toBeFocused();
     await page.getByRole('checkbox').check();
     await page.getByRole('button', { name: 'Join and continue to payment' }).click();
 

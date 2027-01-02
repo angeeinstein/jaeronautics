@@ -49,18 +49,6 @@ phone).
 
 ## Open
 
-### Account page: refresh after "billing gone"
-
-- **Added:** 2026-12-29 (from the reviews of PR #108)
-- **What:** after *Manage billing* answers that the billing details are gone
-  (`billing_gone`), `useBilling` in `frontend/src/pages/account/Membership.tsx`
-  only shows the message; the page keeps its old state and button until a
-  reload. Refetch the account data on that answer.
-- **Why:** stale words on the member's own page; access itself is right.
-- **Done from this item (2027-01-01, `claude/paid-until-display`):** a
-  renewal Stripe is retrying now reads "Payment being retried" instead of
-  "Does not renew".
-
 ### Hardening, second batch (agreed 2027-01-02, being built)
 
 On `claude/security-fixes-2`. Agreed with the maintainer:
@@ -89,52 +77,6 @@ On `claude/security-fixes-2`. Agreed with the maintainer:
 - With it: the Company / Year group rows below, and the items explained to
   the maintainer before building (focus, the 00:00-03:15 test, the page
   after "billing gone").
-
-### Joining: focus on a refused programme and on the terms box
-
-- **Added:** 2027-01-02 (a second opinion on the Mantine 9.9.1 fix in #105)
-- **What:** after *Continue* with a refused field, the first refused field
-  takes the focus (`MembershipForm.tsx`, the effect on `refusals`, which
-  looks for the first `aria-invalid="true"`). Two fields are never marked, so
-  the cursor stays on *Continue* when they are the only ones refused:
-  - the programme and year (`components/YearGroupPicker.tsx`): its refusal
-    is a separate text, the `Radio.Group` gets no `error`;
-  - the terms checkbox on the last step: Mantine's `Checkbox` sets no
-    `aria-invalid` for an error.
-- **Fix:** mark them (`aria-invalid` on the picker's radiogroup while its
-  error shows; on the checkbox input), so the same effect finds them. A test
-  each in `e2e/join.spec.ts`.
-- **Why:** keyboard and screen-reader users land on the problem; the others
-  already do.
-
-### E2E: remote work from the team page fails between 00:00 and 03:15
-
-- **Added:** 2027-01-02 (CI of #100, run at 01:01 Vienna time)
-- **What:** `frontend/e2e/attendance.spec.ts`, "a member adds remote work from
-  the team page …": the entry is added ("Added 1 h 5 min."), but
-  `/account/attendance` does not list it; the retry then fails on the
-  overlap. It passed at 00:45 and fails before the attendance day turns at
-  03:15 -- the same window as the seeded remote work fixed in
-  `scripts/visual/snapshot.py` (PR #109). Likely the form's "yesterday"
-  (browser calendar day) and the server's attendance day
-  (`attendance.day_of`) disagree in that window.
-- **Check first:** whether a member would see the same at that hour (their
-  entry missing from their own list) -- then it is a bug of the page, not
-  only of the test.
-
-### Admin › Account › Membership: no empty "Company" for kinds without one
-
-- **Added:** 2027-01-02 (the maintainer, on the live site: a student's tab
-  shows "Company –", which "doesn't make sense for a student membership
-  type")
-- **What:** `frontend/src/pages/admin/account/MembershipTab.tsx` always lists
-  *Year group* and *Company* (`membership.year_group`,
-  `membership.company_name`). Show each only where it applies: when the
-  member's kind asks for it (the kinds' `company_name` / `year_group`
-  settings, the same the join form uses) or when a value is stored (a
-  member who changed kind keeps it visible).
-- **Decided:** a student has no company in this portal; the kinds decide,
-  nothing specific to this association.
 
 ### Automatic backups (near future, not yet scheduled)
 
