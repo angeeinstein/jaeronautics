@@ -78,6 +78,21 @@ phone).
 - **Why:** keyboard and screen-reader users land on the problem; the others
   already do.
 
+### E2E: remote work from the team page fails between 00:00 and 03:15
+
+- **Added:** 2027-01-02 (CI of #100, run at 01:01 Vienna time)
+- **What:** `frontend/e2e/attendance.spec.ts`, "a member adds remote work from
+  the team page …": the entry is added ("Added 1 h 5 min."), but
+  `/account/attendance` does not list it; the retry then fails on the
+  overlap. It passed at 00:45 and fails before the attendance day turns at
+  03:15 -- the same window as the seeded remote work fixed in
+  `scripts/visual/snapshot.py` (PR #109). Likely the form's "yesterday"
+  (browser calendar day) and the server's attendance day
+  (`attendance.day_of`) disagree in that window.
+- **Check first:** whether a member would see the same at that hour (their
+  entry missing from their own list) -- then it is a bug of the page, not
+  only of the test.
+
 ### Team fee by SEPA that clears after the team membership ended: check once
 
 - **Added:** 2026-12-29
