@@ -210,6 +210,16 @@ def coverage_end(member, on_date=None):
     return max(p.ends_on for p in periods)
 
 
+def paid_until(member):
+    """The end of what is paid for, as the pages show it: the ledger's, where there is one. The
+    cached end moves on as soon as Stripe starts collecting a renewal -- also one then declined,
+    and a debit still clearing -- so it can name a year nobody has paid yet. (A member from
+    before the ledger has only the cached end, and it is shown.)"""
+    if member is None:
+        return None
+    return coverage_end(member) or member.membership_ends_on
+
+
 def coverage_start(member):
     periods = active_periods(member, on_date=None, include_future=True)
     if not periods:

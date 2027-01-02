@@ -54,7 +54,13 @@ test.describe('joining', () => {
     await page.getByRole('button', { name: 'Continue' }).click();
 
     await expect(page.getByText('Please choose your programme and the year you started.')).toBeVisible();
-    await expect(page.getByRole('textbox', { name: /^First name/ })).toBeFocused();
+    // The first field refused is a choice, the salutation: its first option takes the focus.
+    await expect(
+      page
+        .getByRole('radiogroup', { name: /^Salutation/ })
+        .getByRole('radio')
+        .first(),
+    ).toBeFocused();
     await page.getByRole('button', { name: 'Back' }).click();
     await pick(page, /^Company or partner/);
     await expect(page.getByRole('radio', { name: /^Aviation/ })).toHaveCount(0);
@@ -106,8 +112,11 @@ test.describe('joining', () => {
     await page.getByRole('button', { name: 'Join and continue to payment' }).click();
 
     // Stripe is offline here: the membership stands, and My Account says paying can be resumed.
+    // (On 30 and 31 December the portal asks Stripe for no payment page and says why instead.)
     await expect(page).toHaveURL(/\/account$/);
-    await expect(page.getByText(/payment could not be started/)).toBeVisible();
+    await expect(
+      page.getByText(/payment could not be started|Payments cannot be started in the last days of the year/),
+    ).toBeVisible();
     await expect(page.getByRole('link', { name: 'Membership', exact: true })).toBeVisible();
   });
 

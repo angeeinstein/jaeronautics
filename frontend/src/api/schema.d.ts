@@ -8299,6 +8299,11 @@ export interface components {
             is_active: boolean;
             /** Last Name */
             last_name: string;
+            /**
+             * Payment Retried
+             * @default false
+             */
+            payment_retried?: boolean;
             /** Payment Status */
             payment_status: string;
             /** Payment Status Label */
@@ -8336,6 +8341,11 @@ export interface components {
             /** May Resume Payment */
             may_resume_payment: boolean;
             note: components["schemas"]["NoteOut"] | null;
+            /**
+             * Payment Retried
+             * @default false
+             */
+            payment_retried?: boolean;
             /** Renews On */
             renews_on: string | null;
             /** Starts On */

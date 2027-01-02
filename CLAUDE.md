@@ -152,3 +152,11 @@ words: it will not be there later.
   here (2026-11-19: the portal is in production with some 140 members; "I
   really prefer quality over saving a few cents in CI costs") -- the fixes of
   one round still go out in one push.
+- A second opinion is cheap, so it is asked for (2026-12-30: "you could
+  always just ask ... for a second opinion on more or less everything, at
+  least everywhere where it's at least kind of useful or where you could
+  have missed something"): a small, inexpensive reviewer subagent looks at
+  a change or a conclusion before it is called done -- a larger one, or
+  several independent ones, for bigger or riskier changes. Given the code
+  and what it is meant to do, not the conclusion to confirm. Its findings
+  are judged like Codex's: a real one is fixed, a wrong one set aside.

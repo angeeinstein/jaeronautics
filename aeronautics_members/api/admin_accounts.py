@@ -13,6 +13,7 @@ from pydantic import Field, field_validator
 from ..member_categories import CATEGORY_LABELS
 from ..permissions import Permission, role_label
 from ..services import account_directory as directory
+from ..services.periods import paid_until
 from ..services.pictures import picture_urls
 from ._core import Model, endpoint
 
@@ -135,7 +136,9 @@ def _row(user, state, pictures):
         roles=sorted((Role(slug=role.slug, label=role_label(role.slug)) for role in user.roles),
                      key=lambda role: role.label.lower()),
         membership=state,
-        membership_until=member.membership_ends_on if member is not None else None,
+        # What is paid for -- the cached end can name a year Stripe is still collecting. (The
+        # list's sort by this column still uses the cached end.)
+        membership_until=paid_until(member),
         picture_url=pictures.get(user.id),
     )
 

@@ -65,6 +65,7 @@ from flask import current_app
 from markdown_it import MarkdownIt
 from markupsafe import Markup
 
+from .markdown_images import guard_images
 from .clock import get_membership_today
 
 
@@ -102,7 +103,8 @@ REQUIRED_FIELDS = ("title", "document", "language", "version", "effective_from",
 VERSION_FILE = re.compile(r"^(\d{4}-\d{2}-\d{2})\.md$")
 FRONT_MATTER = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.DOTALL)
 
-_markdown = MarkdownIt("commonmark", {"html": False, "linkify": False, "typographer": False}).enable("table")
+_markdown = guard_images(
+    MarkdownIt("commonmark", {"html": False, "linkify": False, "typographer": False}).enable("table"))
 _parsed = {}
 _rendered = {}
 

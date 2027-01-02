@@ -34,6 +34,8 @@ from .billing import (
     can_resume_payment,
     create_checkout_session_for_member,
     find_live_stripe_subscription,
+    settle_deleted_stripe_customer,
+    stripe_customer_state,
     sync_member_subscription_state_from_subscription,
 )
 from .clock import get_now_utc
@@ -355,6 +357,28 @@ def billing_url(member):
     except ValueError as exc:
         raise ConflictError(str(exc), code="no_billing") from None
     except stripe.StripeError as exc:
+        if getattr(exc, "code", None) == "resource_missing" and "customer" in str(exc).lower():
+            # Stripe does not know the customer. Only a deletion Stripe confirms ends anything --
+            # a wrong key or the other mode answers the same -- and then everything missed is
+            # recorded first (billing.settle_deleted_stripe_customer). When Stripe cannot be
+            # asked, nothing is dropped and the person is asked to try again.
+            try:
+                if stripe_customer_state(member.stripe_customer_id) == "deleted":
+                    subscription = None
+                    if member.stripe_subscription_id:
+                        try:
+                            subscription = stripe.Subscription.retrieve(member.stripe_subscription_id)
+                        except stripe.StripeError as sub_exc:
+                            if getattr(sub_exc, "code", None) != "resource_missing":
+                                raise
+                    settle_deleted_stripe_customer(member, subscription)
+                    db.session.commit()
+                    raise ConflictError("Your billing details are no longer with our payment provider, so "
+                                        "there is nothing to manage there.", code="billing_gone") from None
+            except stripe.StripeError as lookup_exc:
+                db.session.rollback()
+                current_app.logger.error("Could not check the Stripe customer of member_id=%s: %s",
+                                         member.id, lookup_exc)
         current_app.logger.error("Could not create Stripe portal session for member_id=%s: %s", member.id, exc)
         raise ExternalServiceError("The billing page is unavailable. Please try again later.") from None
 
@@ -367,6 +391,10 @@ def resume_payment_url(member):
         session, _cycle = create_checkout_session_for_member(member)
         db.session.commit()
         return session.url
+    except ExternalServiceError:
+        # Its own words, such as paying not starting on 30 and 31 December.
+        db.session.rollback()
+        raise
     except stripe.StripeError as exc:
         db.session.rollback()
         current_app.logger.error("Could not resume Checkout for member_id=%s: %s", member.id, exc)

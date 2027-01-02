@@ -57,3 +57,15 @@ def is_trusted_host(host):
     if normalized_host.startswith("[") and normalized_host.endswith("]"):
         normalized_host = normalized_host[1:-1]
     return normalized_host in get_allowed_hosts()
+
+
+def request_json_or_none():
+    """The request's JSON body, or None when there is none or it cannot be read -- also when it
+    is nested too deep for Python to parse (a RecursionError, which ``silent=True`` does not
+    catch): an invalid request, not a server error."""
+    from flask import request
+
+    try:
+        return request.get_json(silent=True)
+    except (RecursionError, ValueError):
+        return None

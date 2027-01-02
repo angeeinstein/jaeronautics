@@ -49,6 +49,42 @@ phone).
 
 ## Open
 
+### Account page: refresh after "billing gone"
+
+- **Added:** 2026-12-29 (from the reviews of PR #108)
+- **What:** after *Manage billing* answers that the billing details are gone
+  (`billing_gone`), `useBilling` in `frontend/src/pages/account/Membership.tsx`
+  only shows the message; the page keeps its old state and button until a
+  reload. Refetch the account data on that answer.
+- **Why:** stale words on the member's own page; access itself is right.
+- **Done from this item (2027-01-01, `claude/paid-until-display`):** a
+  renewal Stripe is retrying now reads "Payment being retried" instead of
+  "Does not renew".
+
+### Team fee by SEPA that clears after the team membership ended: check once
+
+- **Added:** 2026-12-29
+- **What:** on the test server, one Stripe event failed three times and was
+  never recorded: `checkout.session.async_payment_succeeded` for a team fee,
+  5 October 2026, 07:54 UTC ("Team payment event failed; deliver it again").
+  That morning Oprah Donaldson's account had two *Test Mitgliedschaft TDT*
+  subscriptions created and cancelled within minutes, the second at 07:54 --
+  so most likely a SEPA debit cleared for a team membership that had just
+  ended. Stripe keeps full event data only 30 days and the server's log was
+  gone, so the error itself is not known.
+- **Today's code** (`services/team_payments.py`, `_one_time_paid`) records
+  such a payment and tells the admins "A team fee was paid for a membership
+  that had already ended. Refund it in Stripe." -- probably added after that
+  event. So this is a check, not a known bug.
+- **How:** on the test server, join a team with a fee by SEPA (Stripe's test
+  IBAN clears after about three minutes), end the team membership before it
+  clears, then look that the payment is in the money list, the admins got the
+  refund message, and Admin > System health shows no failed event.
+- **Why:** on the live site the same would be somebody's money arriving with
+  nothing recorded (the maintainer: "maybe we should look into this a bit
+  more").
+- **Then:** if it fails, fix it; if not, strike this item.
+
 ### Privacy policy and membership terms drafts: brought up to date for the board
 
 - **Privacy policy published** (2026-11-20, in force that day, the members
@@ -57,6 +93,48 @@ phone).
   is a draft in `legal/privacy-policy/de/2026-11-22.md` (the version in force
   and one paragraph): published once remote work is switched on on the live
   server -- perhaps with the membership terms, one email for both.
+- **New (2026-11-24): the membership terms are rewritten elsewhere.** The
+  maintainer drafts new statutes and rules of procedure with the board in a
+  separate chat; the membership terms are formulated there too, from
+  `docs/membership-terms-input.md`: a draft that says how the portal
+  actually works, checked against the code on 2026-11-24 (part A, German),
+  and what is a setting, what is fixed and what is open (part B). "Almost
+  all things here in the portal have been decided after some thoughts went
+  into this" -- the portal's behaviour is the input; only what the board
+  does not like comes back here as a change to the portal. The finished
+  text replaces `legal/membership-terms/de/2026-10-08.md` (its date is just
+  the old draft's). Decided with it:
+  - Stripe's fees on team fees: **the teams pay** (the setting stays as it
+    is); the terms leave it open as a setting, so switching it does not
+    contradict them.
+  - The fee is right: **EUR 15 a calendar year**. Higher fees for some
+    categories (alumni, staff) may come; that would be a portal change.
+  - **Decided and built (2026-12-28, `claude/renewal-grace`):** a declined
+    renewal payment gets the same 21 days' grace as one still on its way,
+    while Stripe retries ("building this grace period of 21 days makes sense
+    that we do this now"), so it is live before everybody renews on
+    1 January. It also settles the audit's M16 (team memberships ended the
+    night a renewal was declined). **Changed 2026-12-29:** the grace lasts
+    while Stripe still collects, at most 35 days -- SEPA debits take up to ten
+    days, and one SEPA retry a week after a bounce comes back about day 27;
+    Stripe's settings decided with it are in `docs/maintenance.md`. To check in Stripe's dashboard by the
+    maintainer (its API does not show them): retries on and how long; what
+    happens after the last; *Send emails when card payments fail* on --
+    the new statutes' § 8 (3) wants a reminder by email and at least 14
+    days.
+  - **Joining on 30 and 31 December** (audit M14): Stripe's Checkout
+    refuses a trial ending less than 48 hours away, and the membership's
+    ends on 1 January, so every payment page failed those two days with
+    Stripe's error. **Built for now (2026-12-28, same branch):** a signup,
+    a membership for a login and a rejoin go ahead; only the payment page
+    is not asked for, and the person reads why and what to do from
+    1 January -- *Resume payment* on the account page (*Rejoin* for a
+    rejoin). "We can still let the people sign up for the membership, but
+    only refuse the payment itself." Invoice payment is not affected (no
+    Checkout). Ruled out: paying the coming year at once -- a fixed amount
+    plus a subscription that starts a year later is confusing, and the
+    subscription would not show as active in 2027. **Still open:** a way
+    for the payment itself to work on those two days, if one is found.
 - **Added:** 2026-11-18
 - **Built** (`claude/legal-drafts-review`, merged as #83); what is left is
   publishing. The drafts were checked against the portal and are drafts in
@@ -427,6 +505,13 @@ Talked about, not agreed as work. Not built unless the maintainer brings them up
 What the maintainer did not want, and why -- a record, not a ban. Any of it
 may be suggested again, saying what has changed since. Only what the
 maintainer explicitly says must never change is marked so.
+
+- **Pairing a device only by the code it shows** (2026-12-29, from the
+  security audit of November): today an admin may pair a waiting device with
+  one click from the list under *Waiting to be paired*, and anybody can add
+  an entry there. Not changed: devices are paired rarely and with someone
+  watching, and the worst case is a device paired to somebody else -- it
+  gets no money ("I don't think that's a very realistic threat scenario").
 
 - **A warning on the *Access* page when there is only one super admin, or
   more than four** (2026-11-19, from how Microsoft and Google advise it).

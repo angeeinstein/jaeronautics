@@ -36,7 +36,7 @@ from .forum import (
     sync_member_forum_state,
 )
 from .forum_import import imported_email_for, old_forum_account_waiting
-from .identity import rotate_email_verification_nonce
+from .identity import is_others_confirmed_work_address, rotate_email_verification_nonce
 from .membership import format_membership_date_display, sync_member_active_state
 from .outbox import enqueue_forum_sync, pending_count, register_handler, try_now_for
 from .notifications import (
@@ -208,7 +208,11 @@ def sync_member_primary_email(member, new_email):
     existing_member = db.session.execute(
         db.select(Member).filter(Member.email_private == new_email, Member.id != member.id)
     ).scalar_one_or_none()
-    if existing_member is not None:
+    if existing_member is not None or (
+            new_email != (member.email_private or "").strip().lower()
+            and is_others_confirmed_work_address(new_email, member)):
+        # Also another member's confirmed university address, when it becomes the private one:
+        # it signs in to their account. (An address kept as it was is not refused here.)
         raise ValueError(_("A membership profile with this email address already exists."))
 
     if member.user is not None:

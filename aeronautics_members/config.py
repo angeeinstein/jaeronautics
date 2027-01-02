@@ -134,6 +134,10 @@ RATELIMIT_DEVICE_PER_IP = os.getenv("RATELIMIT_DEVICE_PER_IP", "600 per minute")
 # Devices asking to be paired, per network: pairing is rare (docs/devices-plan.md, "Pairing").
 RATELIMIT_DEVICE_PAIR = os.getenv("RATELIMIT_DEVICE_PAIR", "20 per hour")
 MAX_CONTENT_LENGTH = int(os.getenv("MAX_CONTENT_LENGTH", str(20 * 1024 * 1024)))
+# The most a device's JSON report may carry (events, crash notes, firmware and pairing): read
+# before the device is known, so kept small. Per endpoint (api/_core.py ``max_body``): one that
+# takes pictures one day -- a vending machine's screen -- gets its own, larger limit there.
+DEVICE_MAX_BODY = int(os.getenv("DEVICE_MAX_BODY", str(64 * 1024)))
 # A test server says so: a red bar under the header on every page and in
 # every email, and "[TEST]" before each email's subject and the tab title.
 TEST_SERVER = os.getenv("TEST_SERVER", "").strip().lower() in {"1", "true", "yes", "on"}
