@@ -1850,9 +1850,13 @@ else:
 ' "${FRONTEND_CI_WORKFLOW}" 2>/dev/null || printf 'unknown\n'
 }
 
-# Returns once CI has passed for the commit, or cannot be asked; stops the
-# run if it failed or does not finish in time. Nothing is stopped yet when
-# this runs for an update (prepare_frontend), so the portal is untouched.
+# Returns once CI has passed for the commit; stops the run if it failed, does
+# not finish in time, or its result cannot be had -- GitHub out of reach, or
+# no run at all for the commit (every push starts one). It used to go on in
+# those two: an update got past the gate by GitHub not answering. To install
+# without CI's result, --build-locally (it builds the front end here and asks
+# CI nothing). Nothing is stopped yet when this runs for an update
+# (prepare_frontend), so the portal is untouched.
 wait_for_ci() {
     local slug="$1" sha="$2" state waited=0
     local limit=$(( FRONTEND_CI_WAIT_MINUTES * 60 ))
@@ -1868,14 +1872,12 @@ wait_for_ci() {
                 die "CI did not pass for ${sha:0:8} (${state#failure:}; ${runs}), so this version is not installed. Fix it and update again -- or, to install it anyway, run the update with --build-locally."
                 ;;
             unknown)
-                warn "Could not ask GitHub whether CI passed for ${sha:0:8}; going on."
-                return 0
+                die "Could not ask GitHub whether CI passed for ${sha:0:8}, so this version is not installed. Update again once GitHub can be reached -- or, to install it without CI's result, with --build-locally."
                 ;;
             none)
                 # A push only just made has no run for a moment.
                 if (( waited >= 180 )); then
-                    warn "CI has not run for ${sha:0:8} (${runs}); going on without its result."
-                    return 0
+                    die "CI has not run for ${sha:0:8} (${runs}), so this version is not installed. Update again once it has -- or, to install it without CI's result, with --build-locally."
                 fi
                 ;;
             running)

@@ -153,9 +153,19 @@ class TestWaitingForCI:
         (stubs[1] / "api.json").write_text(runs((CI, "completed", "success", 3)))
         assert "went-on" in run(lib, stubs, f"wait_for_ci {SLUG} {SHA}; echo went-on").stdout
 
-    def test_github_out_of_reach_goes_on(self, lib, stubs):
+    def test_github_out_of_reach_stops_the_update(self, lib, stubs):
+        """It went on: an update got past the gate by GitHub not answering."""
         result = run(lib, stubs, f"wait_for_ci {SLUG} {SHA}; echo went-on")
-        assert "went-on" in result.stdout and "Could not ask GitHub" in result.stdout
+        assert result.returncode == 1 and "went-on" not in result.stdout
+        assert "Could not ask GitHub" in result.stdout and "--build-locally" in result.stdout
+
+    def test_no_run_at_all_stops_it_after_three_minutes(self, lib, stubs):
+        (stubs[1] / "api.json").write_text(runs())
+        result = run(lib, stubs, f"wait_for_ci {SLUG} {SHA}; echo went-on")
+        assert result.returncode == 1 and "went-on" not in result.stdout
+        assert "CI has not run" in result.stdout and "--build-locally" in result.stdout
+        # Waited for a run first: a push only just made has none for a moment.
+        assert (stubs[1] / "asked").read_text().count("api.github.com") >= 3
 
 
 @pytest.fixture

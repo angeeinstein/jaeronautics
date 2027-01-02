@@ -169,7 +169,8 @@ the same request, nothing more -- when:
 
 - the branch this installation follows has a newer version than the one running;
 - CI passed for that very version (strictly: when GitHub cannot be asked,
-  nothing is installed unattended -- the page still offers it to a person);
+  nothing is installed -- not unattended, and since the third hardening
+  batch not by hand either, unless with `--build-locally`);
 - no update is running;
 - that version was not asked for automatically before. A version that failed
   and undid itself, or that somebody went back from, is not tried night after
@@ -2860,6 +2861,12 @@ revision it installs — before anything is stopped:
   minutes (`FRONTEND_CI_WAIT_MINUTES`), and says so.
 - **CI failed** for that commit: the update stops, and the running portal is
   left as it was.
+- **CI's result cannot be had** -- GitHub out of reach, or no run at all for
+  the commit after three minutes (every push starts one): the update stops
+  too, and says why. It used to go on, so an update got past the check by
+  GitHub not answering. To install without CI's result: `--build-locally`
+  (below), which asks CI nothing.
+- **A rollback** asks CI nothing: it goes back to a version that ran here.
 - **Downloaded:** checked to be built from this revision's `frontend/`,
   swapped in whole. The last three downloads stay in
   `/var/cache/jaeronautics/frontend/`, so a rollback finds its own. No
